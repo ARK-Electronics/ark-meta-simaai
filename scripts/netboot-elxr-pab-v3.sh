@@ -9,7 +9,9 @@ set -euo pipefail
 # the office NIC (enp5s0 / wlp4s0) — that poisons ARP.
 IFACE="${IFACE:-enx9c69d38062de}"
 HOST_IP="${HOST_IP:-192.168.1.10}"
-FWVER="${FWVER:-2.1.2}"
+# SiMa 3.0.0 is the netboot image; `sima-cli update -v 3.0.1` on the board
+# afterwards moves it to the newest release. A 2.1.x board reaches 2.1.3 first.
+FWVER="${FWVER:-3.0.0}"
 
 # Prefer the user who invoked sudo (sima-cli lives under their home)
 if [ -n "${SUDO_USER:-}" ] && [ "${SUDO_USER}" != "root" ]; then
@@ -44,6 +46,17 @@ if [ -z "$SIMA_CLI" ] || [ ! -x "$SIMA_CLI" ]; then
 fi
 echo "==> Using sima-cli: $SIMA_CLI (HOME=$HOME)"
 
+# The 3.0 conversion and netboot pages ask for sima-cli 2.1.19 and 2.1.21.
+version_ge() { [ "$(printf '%s\n' "$2" "$1" | sort -V | head -n1)" = "$2" ]; }
+if version_ge "$FWVER" 3.0.0; then
+    have="$("$SIMA_CLI" --version 2>/dev/null | grep -oE '[0-9]+(\.[0-9]+)+' | head -n1 || true)"
+    if [ -z "$have" ] || ! version_ge "$have" 2.1.21; then
+        echo "sima-cli ${have:-unknown} is older than 2.1.21, which SiMa $FWVER needs:" >&2
+        echo "  curl -fsSL https://artifacts.neat.sima.ai/sima-cli/linux-mac.sh | bash" >&2
+        exit 1
+    fi
+fi
+
 cat <<MSG
 
 ========================================================================
@@ -55,8 +68,10 @@ console (FT230X, 115200, DTR/RTS off), U-Boot prompt sima$:
   setenv boot_targets net
   setenv ipaddr 192.168.1.20
   setenv serverip 192.168.1.10
-  saveenv
   boot
+
+Do not saveenv: 3.0 U-Boot keeps no environment, and writing one to the
+boot partition can stop tRoot from loading U-Boot.
 
 PAB V3 (KSZ8795 10/100): stock U-Boot sets MAC SS=100M_MII at 100M
 copper so TFTP sends no frames. One-time (close any serial console first):
@@ -69,7 +84,10 @@ At the host netboot> prompt (only c / f / q — never U-Boot commands):
   c          # list clients
   f          # flash eMMC (wait until ramdisk SSH is up — U-Boot ping is not enough)
 Then power-cycle. Stock eLxr U-Boot overwrites the SGMII patches; run
-pab-v3-firstboot.sh again after a fresh flash.
+pab-v3-firstboot.sh again after a fresh flash. On 3.0.0: firstboot, then
+from the host sima-cli update --ip 192.168.1.20 -v 3.0.1 (the direct link has
+no internet). The update boots a stock slot, so firstboot again, then
+./provision.sh PAB_V3.
 ========================================================================
 
 MSG

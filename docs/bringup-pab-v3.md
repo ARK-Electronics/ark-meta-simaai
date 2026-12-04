@@ -95,6 +95,13 @@ Verified: factory SoM `U-Boot 2025.01-g6c2f563380f1` — `ping 192.168.1.10` ali
 `tftp netboot.scr.uimg` 1145 bytes, sima-cli `f` wrote 5 GiB eMMC
 (`elxr-palette-modalix-2.1.2`).
 
+The script now defaults to SiMa 3.0.0 (`FWVER=2.1.3` for the old image). It
+has not been run against 3.0 on PAB V3. 3.0 U-Boot has the same SGMII code, so
+the firstboot step below still applies. To reach 3.0.1, run
+`pab-v3-firstboot.sh`, then from the host `sima-cli update --ip 192.168.1.20 -v
+3.0.1` (the direct link has no internet). The update reboots into a stock
+slot, so run `pab-v3-firstboot.sh` again, then `./provision.sh PAB_V3`.
+
 ```bash
 # Host (IFACE = USB Ethernet dongle, not enp5s0). Close other serial tools.
 sudo IFACE=enx9c69d38062de ./scripts/netboot-elxr-pab-v3.sh
@@ -124,7 +131,8 @@ sudo nmcli connection up end0-dhcp
 
 To persist `netcfg=dhcp` in FAT U-Boot env, `fw_printenv` needs
 `/boot/uboot.env` via a `fw_env.config` (see `packaging/install.sh`); the
-eLxr default config does not point there.
+eLxr default config does not point there. SiMa 3.0 keeps no U-Boot
+environment at all.
 
 ## Architecture notes
 
