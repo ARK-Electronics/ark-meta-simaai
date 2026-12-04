@@ -36,7 +36,9 @@ version_ge() {
 
 find_sima_cli() {
     local c
-    for c in "$HOME/.local/bin/sima-cli" "$HOME/.sima-cli/.venv/bin/sima-cli" \
+    # SiMa's current installer puts sima-cli in the venv. Older installs left
+    # ~/.local/bin/sima-cli pointing at a pre-venv copy, so check the venv first.
+    for c in "$HOME/.sima-cli/.venv/bin/sima-cli" "$HOME/.local/bin/sima-cli" \
              "$HOME/.sima-cli/bin/sima-cli" "$(command -v sima-cli || true)"; do
         if [ -n "$c" ] && [ -x "$c" ]; then
             echo "$c"
@@ -87,6 +89,10 @@ if [ "$V3" = "1" ] && [ -n "$DEVKIT_IP" ]; then
     # it into netboot, then writes eMMC once the ramdisk is up.
     args+=(--devkit "$DEVKIT_IP" --autoflash)
     echo "==> sima-cli will reboot $DEVKIT_IP into netboot and flash eMMC"
+    echo "    If it times out waiting for SSH: the 3.0 netboot ramdisk comes up"
+    echo "    link-local only. On the serial console (sima/edgeai):"
+    echo "      sudo ip addr add $DEVKIT_IP/24 dev end0"
+    echo "    then type 'f $DEVKIT_IP' at the netboot> prompt."
 else
     if [ ! -e /dev/ttyUSB0 ]; then
         echo "WARNING: /dev/ttyUSB0 missing. The manual U-Boot steps below need the SoM console." >&2
@@ -122,4 +128,9 @@ if [ "$V3" = "1" ]; then
     echo
 fi
 
-exec sudo "$SIMA_CLI" "${args[@]}"
+# sudo resets HOME to /root, where sima-cli has no login. Keep ours, then hand
+# back whatever root wrote under ~/.sima-cli (token refresh, update checks).
+rc=0
+sudo HOME="$HOME" "$SIMA_CLI" "${args[@]}" || rc=$?
+sudo chown -R "$(id -u):$(id -g)" "$HOME/.sima-cli" 2>/dev/null || true
+exit "$rc"

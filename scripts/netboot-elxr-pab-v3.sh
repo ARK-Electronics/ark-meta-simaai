@@ -21,7 +21,8 @@ else
 fi
 export HOME="$REAL_HOME"
 export PATH="${REAL_HOME}/.local/bin:${PATH}"
-export PYTHONPATH="${REAL_HOME}/.sima-cli/lib${PYTHONPATH:+:$PYTHONPATH}"
+# No PYTHONPATH here: the old ~/.sima-cli/bin wrapper sets its own, and
+# ~/.sima-cli/lib ahead of the venv would load the old sima_cli package.
 
 echo "==> Adding $HOST_IP/24 on $IFACE (keeping existing addresses)"
 ip addr show dev "$IFACE" | grep -q "inet $HOST_IP/" \
@@ -32,7 +33,11 @@ ip -br addr show dev "$IFACE"
 
 SIMA_CLI="${SIMA_CLI:-}"
 if [ -z "$SIMA_CLI" ]; then
-    if [ -x "${REAL_HOME}/.local/bin/sima-cli" ]; then
+    # SiMa's current installer uses the venv; ~/.local/bin may still point at
+    # an older pre-venv copy.
+    if [ -x "${REAL_HOME}/.sima-cli/.venv/bin/sima-cli" ]; then
+        SIMA_CLI="${REAL_HOME}/.sima-cli/.venv/bin/sima-cli"
+    elif [ -x "${REAL_HOME}/.local/bin/sima-cli" ]; then
         SIMA_CLI="${REAL_HOME}/.local/bin/sima-cli"
     elif [ -x "${REAL_HOME}/.sima-cli/bin/sima-cli" ]; then
         SIMA_CLI="${REAL_HOME}/.sima-cli/bin/sima-cli"
