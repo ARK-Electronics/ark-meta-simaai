@@ -105,10 +105,11 @@ else
     echo "    setenv ipaddr $BOARD_IP"
     echo "    setenv serverip $HOST_IP"
     echo "    setenv boot_targets net"
+    echo "    saveenv"
     echo "    boot"
     echo
-    echo "  Do not saveenv. 3.0 U-Boot keeps no environment, and writing one to"
-    echo "  the boot partition can stop tRoot from loading U-Boot."
+    echo "  saveenv writes uboot.env on the booted boot partition; the eMMC flash"
+    echo "  replaces it with the image's own."
     echo "  A No-UART1 SoM on 3.0 ignores console input (bootdelay=-2, no Ctrl-C):"
     echo "  rerun with DEVKIT_IP=<board-ip> so sima-cli reboots it over SSH."
     echo

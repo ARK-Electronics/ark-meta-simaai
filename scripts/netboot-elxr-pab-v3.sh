@@ -73,10 +73,8 @@ console (FT230X, 115200, DTR/RTS off), U-Boot prompt sima$:
   setenv boot_targets net
   setenv ipaddr 192.168.1.20
   setenv serverip 192.168.1.10
+  saveenv
   boot
-
-Do not saveenv: 3.0 U-Boot keeps no environment, and writing one to the
-boot partition can stop tRoot from loading U-Boot.
 
 PAB V3 (KSZ8795 10/100): stock U-Boot sets MAC SS=100M_MII at 100M
 copper so TFTP sends no frames. One-time (close any serial console first):

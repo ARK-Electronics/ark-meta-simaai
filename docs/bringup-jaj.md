@@ -104,7 +104,7 @@ Summary:
 2. `sima-cli login` (SiMa developer account).  
 3. Host: `sudo "$(which sima-cli)" bootimg --boardtype modalix --fwtype yocto -v 2.1.3 --netboot`  
    (`./flash.sh` defaults to stock eLxr 3.0.0; `FWTYPE=yocto VERSION=2.1.3` selects SiMa's Yocto image)  
-4. U-Boot: `setenv boot_targets net; boot` (no `saveenv`: 3.0 U-Boot keeps no environment)  
+4. U-Boot: `setenv boot_targets net; saveenv; boot`  
 5. Host netboot prompt: `f` to flash eMMC.  
 6. Power-cycle.
 

@@ -18,7 +18,7 @@ board. The board was moved to a LAN with DHCP for this step.
 
 ```bash
 # on the board, as sima
-sudo date -u -s @<host epoch>       # RTC had drifted to April; TLS fails otherwise
+sudo date -u -s @<host epoch>       # the clock read April; set it before downloading
 sudo nmcli con up end0-dhcp
 curl -fsSL https://artifacts.neat.sima.ai/sima-cli/linux-mac.sh | bash
 /data/sima-cli/.venv/bin/sima-cli update -y
@@ -64,7 +64,7 @@ and at the host's `netboot>` prompt type `f 192.168.1.20`. `sima-cli` checks the
 MAC against the one it saved, copies `troot_blob.be` and the 1.7 GB image
 (about 17 s), programs tRoot (`SPI upgrade verified (7720416 bytes)`), writes
 eMMC, and offers to reboot into it. From the `y` at the setup prompt to the 3.0.0
-login took about 25 minutes.
+login took about 25 minutes, including the manual recovery above.
 
 Not tried: giving the host NIC a link-local address, or a DHCP server on the
 link, either of which may let `--autoflash` finish on its own.
@@ -74,7 +74,12 @@ link, either of which may let `--autoflash` finish on its own.
 - Boots `tRoot booted eMMC slot A, boot partition 1`. U-Boot picks
   `modalix-som_16g.dtb` from the board id.
 - Command line carries `simaai.bootdev=/dev/mmcblk0p1`. `boot.A` is mounted at
-  `/boot` (rw) and `/var/uboot` (ro).
+  `/boot` and `/var/uboot`.
+- U-Boot keeps its environment in `uboot.env` on the boot partition of the
+  slot tRoot booted (`CONFIG_ENV_IS_IN_FAT`, `env_fat_get_dev_part()` in
+  SiMa's `board.c`), so `saveenv` and `fw_setenv` change only that slot. The
+  update copies it to the new slot. The `CONFIG_ENV_IS_NOWHERE` comment in
+  SiMa's `boot.scr` is out of date.
 - `fw_printenv` reads `/var/uboot/uboot.env`; `dtbos` is empty.
 - The live device tree has `__symbols__`, so overlays apply.
 - **Networking:** `end0` has only `end0-dhcp` (autoconnect priority 200) and
@@ -137,6 +142,19 @@ ssh-keygen -R 192.168.1.20
 `boot.B`. A second run printed `boot script already requests ark-jaj.dtbo` and
 changed nothing. After reboot: `applied ark-jaj.dtbo`, ARK model, no failed
 units.
+
+Carrier checks on 3.0.1 with the overlay:
+
+- `scripts/i2c-jaj-test.sh`: FUSB301 at 0x25 on I2C0; 0x45, 0x50 (bound) and
+  0x58 on I2C1.
+- `/dev/spidev0.0` and `/dev/spidev1.0` exist.
+- The `smifb` display driver loads; HDMI-A-1 reported `disconnected`, so there
+  is no `fb0`.
+- USB host and the USB4715 hub enumerate. There is no UDC (`/sys/class/udc`).
+- Both IMX219 probes fail with -121: nothing answered at 0x10.
+
+Only this JAJ with a UART1 SoM was tested. PAB, PAB V3 and No-UART1 SoMs
+were not.
 
 ## Production notes
 

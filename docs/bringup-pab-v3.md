@@ -131,8 +131,9 @@ sudo nmcli connection up end0-dhcp
 
 To persist `netcfg=dhcp` in FAT U-Boot env, `fw_printenv` needs
 `/boot/uboot.env` via a `fw_env.config` (see `packaging/install.sh`); the
-eLxr default config does not point there. SiMa 3.0 keeps no U-Boot
-environment at all.
+eLxr default config does not point there. On SiMa 3.0 the environment is
+`uboot.env` on the booted slot's boot partition, and the stock config reads it
+through `/var/uboot`.
 
 ## Architecture notes
 
