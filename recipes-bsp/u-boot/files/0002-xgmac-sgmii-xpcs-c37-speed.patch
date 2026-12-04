@@ -1,4 +1,5 @@
 After C37 SGMII AN, program VR_MII_MMD_CTRL speed bits from copper.
+Upstream-Status: Pending
 
 diff --git a/drivers/net/dwc_eth_xgmac_modalix.c b/drivers/net/dwc_eth_xgmac_modalix.c
 --- a/drivers/net/dwc_eth_xgmac_modalix.c
