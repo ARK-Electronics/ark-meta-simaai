@@ -9,8 +9,9 @@ set -euo pipefail
 # the office NIC (enp5s0 / wlp4s0) — that poisons ARP.
 IFACE="${IFACE:-enx9c69d38062de}"
 HOST_IP="${HOST_IP:-192.168.1.10}"
-# SiMa 3.0.0 is the netboot image; `sima-cli update -v 3.0.1` on the board
-# afterwards moves it to the newest release. A 2.1.x board reaches 2.1.3 first.
+# SiMa 3.0.0 is the netboot image; `sima-cli update --ip <ip> -v 3.0.1` from
+# the host afterwards moves it to the newest release. SiMa requires a 2.1.x
+# board to be on 2.1.3 before it netboots 3.0.
 FWVER="${FWVER:-3.0.0}"
 
 # Prefer the user who invoked sudo (sima-cli lives under their home)

@@ -95,8 +95,11 @@ Verified: factory SoM `U-Boot 2025.01-g6c2f563380f1` — `ping 192.168.1.10` ali
 `tftp netboot.scr.uimg` 1145 bytes, sima-cli `f` wrote 5 GiB eMMC
 (`elxr-palette-modalix-2.1.2`).
 
-The script now defaults to SiMa 3.0.0 (`FWVER=2.1.3` for the old image). It
-has not been run against 3.0 on PAB V3. 3.0 U-Boot has the same SGMII code, so
+The script now defaults to SiMa 3.0.0 (`FWVER=2.1.3` for the old image).
+SiMa requires the SoM to be on 2.1.3 before it netboots 3.0; the image
+written above is 2.1.2. The script cannot check this over the serial path, so
+confirm `SIMA_BUILD_VERSION` in `/etc/buildinfo` first. It has not been run
+against 3.0 on PAB V3. 3.0 U-Boot has the same SGMII code, so
 the firstboot step below still applies. To reach 3.0.1, run
 `pab-v3-firstboot.sh`, then from the host `sima-cli update --ip 192.168.1.20 -v
 3.0.1` (the direct link has no internet). The update reboots into a stock

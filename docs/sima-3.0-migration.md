@@ -13,8 +13,9 @@ The netboot wipes eMMC. ARK-OS went with it, and there is no Debian 13 build of
 
 ## 1. 2.1.x → 2.1.3 (on the board, needs internet)
 
-Host-side `sima-cli update --ip` refuses eLxr 2.x boards, so this runs on the
-board. The board was moved to a LAN with DHCP for this step.
+SiMa requires 2.1.3 before 3.0. Host-side `sima-cli update --ip` refuses
+eLxr 2.x boards, so this runs on the board. The board was moved to a LAN with
+DHCP for this step.
 
 ```bash
 # on the board, as sima
@@ -40,6 +41,10 @@ Board back on the direct link at 192.168.1.20.
 sima-cli login        # host; refreshes the saved token
 DEVKIT_IP=192.168.1.20 ./scripts/flash_netboot.sh
 ```
+
+The script now reads `SIMA_BUILD_VERSION` from `/etc/buildinfo` over SSH and
+refuses a board below 2.1.3 (this board read `2.1.3_master_B4837` after
+step 1).
 
 `sima-cli` rewrites the 2.1.3 U-Boot environment over SSH (`boot_targets=net`),
 reboots the board, serves TFTP, and flashes once the netboot ramdisk answers on
@@ -163,6 +168,7 @@ were not.
   so `bootimg -v 3.0.1 --netboot` should skip the 3.0.0 + update hop. Not run.
 - `bootimg --images <dir>` flashes from pre-downloaded images, so a bench host
   needs no SiMa login at flash time.
-- Whether a stock 2.1.x SoM can netboot 3.0 without the 2.1.3 step is not
-  known. The 3.0 ramdisk programs tRoot; if that needs the 2.1.3 tRoot, a
-  failure would need an SPI flasher to recover.
+- SiMa requires 2.1.3 before 3.0, for `bootimg -v 3.0.1` too. A stock SoM
+  below 2.1.3 needs step 1 first, and that needs internet on the board
+  (`repo.sima.ai`). A SoM that already runs 2.1.3 or 3.0 can go straight to
+  the netboot.

@@ -12,10 +12,12 @@
 #   DEVKIT_IP=192.168.1.20 ./scripts/flash_netboot.sh   # sima-cli reboots the board, then flashes
 #   FWTYPE=yocto VERSION=2.1.3 ./scripts/flash_netboot.sh
 #
-# SiMa 3.0 is Debian 13 with A/B slots. A board on 2.1.x has to reach 2.1.3
-# first (`sima-cli update` on the board), then netboot 3.0.0 here. After the
-# flash, `sima-cli update -v 3.0.1` on the board moves it to the newest
-# release. The ARK overlay is not on SiMa's image: provision it afterwards.
+# SiMa 3.0 is Debian 13 with A/B slots. SiMa requires a 2.1.x board to reach
+# 2.1.3 first (`sima-cli update` on the board), then netboot 3.0.0 here. With
+# DEVKIT_IP set, this script checks the board's release before it flashes.
+# After the flash, `sima-cli update --ip <ip> -v 3.0.1` from the host moves it
+# to the newest release. The ARK overlay is not on SiMa's image: provision it
+# afterwards.
 #
 set -euo pipefail
 
@@ -85,6 +87,31 @@ fi
 args=(bootimg --boardtype "$BOARDTYPE" --fwtype "$FWTYPE" -v "$VERSION" --netboot)
 
 if [ "$V3" = "1" ] && [ -n "$DEVKIT_IP" ]; then
+    # SiMa requires 2.1.3 before 3.0: the 3.0 ramdisk reprograms tRoot.
+    # Read the running release over the same SSH login sima-cli uses.
+    if [ "${SKIP_RELEASE_CHECK:-0}" != "1" ]; then
+        ssh_cmd=(ssh -o ConnectTimeout=5 -o StrictHostKeyChecking=no
+                 -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR)
+        if command -v sshpass >/dev/null; then
+            ssh_cmd=(sshpass -p "${SSH_PASS:-edgeai}" "${ssh_cmd[@]}")
+        fi
+        rel="$("${ssh_cmd[@]}" "${SSH_USER:-sima}@$DEVKIT_IP" \
+                "sed -n 's/^SIMA_BUILD_VERSION *= *//p' /etc/buildinfo" 2>/dev/null \
+                | head -n1 | cut -d_ -f1 || true)"
+        if [ -z "$rel" ]; then
+            echo "ERROR: could not read SIMA_BUILD_VERSION from $DEVKIT_IP over SSH." >&2
+            echo "       SiMa requires the board to be on 2.1.3 or newer before 3.0." >&2
+            echo "       Check it on the board, then rerun with SKIP_RELEASE_CHECK=1." >&2
+            exit 1
+        fi
+        if ! version_ge "$rel" 2.1.3; then
+            echo "ERROR: $DEVKIT_IP runs SiMa $rel. SiMa requires 2.1.3 before 3.0." >&2
+            echo "       On the board, with internet: sima-cli update -y" >&2
+            echo "       (docs/sima-3.0-migration.md, step 1)" >&2
+            exit 1
+        fi
+        echo "==> $DEVKIT_IP runs SiMa $rel"
+    fi
     # sima-cli SSHes to the running board, points it at this host and reboots
     # it into netboot, then writes eMMC once the ramdisk is up.
     args+=(--devkit "$DEVKIT_IP" --autoflash)
@@ -99,6 +126,7 @@ else
     fi
     echo
     echo "========================================================================"
+    echo "  SiMa requires the board to be on 2.1.3 or newer before 3.0."
     echo "  MANUAL STEP — serial console (second terminal):"
     echo "    picocom -b 115200 /dev/ttyUSB0"
     echo "    # reboot board, stop at U-Boot: Hit any key to stop autoboot"
