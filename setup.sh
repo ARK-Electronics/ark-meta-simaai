@@ -8,12 +8,17 @@
 #
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Physical path: run through the workspace symlink, a logical pwd would put
+# the default workspace inside the old one.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 LAYER_DIR="$SCRIPT_DIR"
 WS="${1:-$(cd "$LAYER_DIR/.." && pwd)/ark-modalix-yocto}"
 
-# Pin revisions from meta-simaai documentation/build-manual.rst (SDK ~2.1.1)
-POKY_TAG="scarthgap-5.0.6"
+# Pin revisions from meta-simaai documentation/build-manual.rst at SiMa
+# release 2.1.3, the newest published Yocto layer. SiMa 3.0.x is eLxr only:
+# there is no 3.0 meta-simaai, so the recovery image stays on 2.1.3.
+META_SIMAAI_REV="60195b4487fa9cc7d9b326474ff3ec0ac8112e4c"
+POKY_TAG="scarthgap-5.0.16"
 META_PYTHON_AI_REV="698c48b2d490fa58643dcbe93a95f62165884712"
 META_CLANG_REV="8c77b427408db01b8de4c04bd3d247c13c154f92"
 META_CLANG_REVIVAL_REV="1855a8e8be9e600d48fa354670f8d968ed1b1d02"
@@ -25,10 +30,33 @@ echo "==> Workspace: $WS"
 mkdir -p "$WS"
 cd "$WS"
 
+# Move an existing clone to the pinned revision, so re-running setup.sh after a
+# pin bump updates the workspace. A clone with local changes is left alone.
+repin() {
+    local dir="$1" rev="$2" want have
+    have="$(git -C "$dir" rev-parse HEAD)"
+    want="$(git -C "$dir" rev-parse --verify --quiet "$rev^{commit}" || true)"
+    if [ -z "$want" ]; then
+        git -C "$dir" fetch --tags --quiet origin || true
+        want="$(git -C "$dir" rev-parse --verify --quiet "$rev^{commit}" || true)"
+    fi
+    if [ -z "$want" ]; then
+        echo "ERROR: $dir: $rev not found (fetch failed?); still at ${have:0:12}" >&2
+        return 1
+    elif [ "$have" = "$want" ]; then
+        echo "    [skip] $dir (at $rev)"
+    elif [ -n "$(git -C "$dir" status --porcelain --untracked-files=no)" ]; then
+        echo "    [warn] $dir has local changes; left at ${have:0:12}, pin is $rev"
+    else
+        echo "    [pin] $dir ${have:0:12} -> $rev"
+        git -C "$dir" checkout --quiet --detach "$want"
+    fi
+}
+
 clone_pin() {
     local url="$1" dir="$2" rev="$3" branch="${4:-}"
     if [ -d "$dir/.git" ]; then
-        echo "    [skip] $dir (already present)"
+        repin "$dir" "$rev"
         return 0
     fi
     echo "    [clone] $dir"
@@ -71,14 +99,6 @@ fi
 
 echo "==> Cloning layers"
 clone_pin "https://git.yoctoproject.org/poky" "poky" "$POKY_TAG" "scarthgap"
-# poky tag checkout may need full history for the tag
-if [ -d poky/.git ]; then
-    (
-        cd poky
-        git fetch --tags
-        git checkout "$POKY_TAG" 2>/dev/null || git checkout -b "work-$POKY_TAG" "$POKY_TAG"
-    )
-fi
 
 clone_pin "https://github.com/zboszor/meta-python-ai.git" "meta-python-ai" "$META_PYTHON_AI_REV" "scarthgap"
 clone_pin "https://github.com/kraj/meta-clang.git" "meta-clang" "$META_CLANG_REV" "scarthgap"
@@ -87,12 +107,7 @@ clone_pin "https://github.com/openembedded/meta-openembedded.git" "meta-openembe
 clone_pin "https://github.com/sbabic/meta-swupdate.git" "meta-swupdate" "$META_SWUPDATE_REV" "scarthgap"
 clone_pin "https://git.yoctoproject.org/git/meta-arm" "meta-arm" "$META_ARM_REV" "scarthgap"
 
-if [ ! -d meta-simaai/.git ]; then
-    echo "    [clone] meta-simaai"
-    git clone https://github.com/SiMa-ai/meta-simaai.git meta-simaai
-else
-    echo "    [skip] meta-simaai (already present)"
-fi
+clone_pin "https://github.com/SiMa-ai/meta-simaai.git" "meta-simaai" "$META_SIMAAI_REV"
 
 # Point the Yocto workspace at this checkout.
 if [ -L meta-ark-simaai ]; then
