@@ -290,6 +290,13 @@ Checks on 3.0.1 with the overlay:
   same: no cameras, monitor, flight controller or NVMe were attached.
 - No `spidev`; the PAB V3 overlay defines none.
 
+To power down at the end, `systemctl poweroff` did not turn the SoM off. It
+reset and booted again, then reset itself three more times at exactly 60 s
+intervals (tRoot boot-attempt count stayed 0, no shutdown messages), then
+stayed up. The cause was not found. `systemctl halt` reached `reboot: System
+halted` with all filesystems unmounted, and the supply was switched off after
+that.
+
 PAB and No-UART1 SoMs were not tested on 3.0.
 
 ## Production notes
