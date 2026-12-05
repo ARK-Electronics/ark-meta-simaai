@@ -1,0 +1,318 @@
+# SiMa 2.1.x → 3.0.1 migration (bench log)
+
+Run on 2026-12-04 on a Just a Jetson with a 16 GB Modalix SoM (`Board-id: 0x3144`,
+`MODALIX_SOM_16G`), USB-C console on the FT230X, carrier GbE straight to a USB
+Ethernet adapter on the host (`192.168.1.10/24`). Host `sima-cli` 2.1.23.
+
+Start: eLxr 12, SiMa 2.1.2 (`2.1.2_master_B3369`), `boot-0`/`boot-1` layout,
+`ark-jaj` overlay 1.0.0 and ARK-OS 1.3.1. End: SiMa 3.0.1 (`3.0.1_master_B2798`)
+on slot B, 3.0.0 on slot A as fallback, `ark-jaj` overlay loaded.
+
+The netboot wipes eMMC. ARK-OS went with it, and there is no Debian 13 build of
+`ark-os-modalix` yet.
+
+Sections 1 to 6 are the JAJ. Section 7 is a PAB V3 converted the same day,
+which needed a different route to 3.0.
+
+## 1. 2.1.x → 2.1.3 (on the board, needs internet)
+
+SiMa requires 2.1.3 before 3.0. Host-side `sima-cli update --ip` refuses
+eLxr 2.x boards, so this runs on the board. The board was moved to a LAN with
+DHCP for this step.
+
+```bash
+# on the board, as sima
+sudo date -u -s @<host epoch>       # the clock read April; set it before downloading
+sudo nmcli con up end0-dhcp
+curl -fsSL https://artifacts.neat.sima.ai/sima-cli/linux-mac.sh | bash
+/data/sima-cli/.venv/bin/sima-cli update -y
+```
+
+The installer needs a tty for `sudo` (`ssh -tt`). `sima-cli update -y` runs
+`simaai-ota -f -o`. That installs the 2.1.3 packages, writes kernel, U-Boot
+and tRoot (`SPI upgrade verified`), replaces the U-Boot environment (`-o`, so
+the ARK `dtbos` is gone) and reboots. No SiMa login is needed: it is apt from
+`repo.sima.ai`. About 5 minutes.
+
+Do not run `simaai-ota --help`: it has no help flag and starts an upgrade.
+
+## 2. 2.1.3 → 3.0.0 (netboot from the host)
+
+Board back on the direct link at 192.168.1.20.
+
+```bash
+sima-cli login        # host; refreshes the saved token
+DEVKIT_IP=192.168.1.20 ./scripts/flash_netboot.sh
+```
+
+The script now reads `SIMA_BUILD_VERSION` from `/etc/buildinfo` over SSH and
+refuses a board below 2.1.3 (this board read `2.1.3_master_B4837` after
+step 1).
+
+`sima-cli` rewrites the 2.1.3 U-Boot environment over SSH (`boot_targets=net`),
+reboots the board, serves TFTP, and flashes once the netboot ramdisk answers on
+SSH. Answer `y` to the setup prompt.
+
+Two things broke the unattended `--autoflash` on a direct link:
+
+- TFTP of the 308 MB netboot rootfs took 4.5 minutes, longer than `sima-cli`
+  waits for SSH.
+- The 3.0 netboot ramdisk ignores the static address U-Boot was given
+  (`netcfg=static` on its command line) and brings `end0` up link-local only
+  (`169.254.x.x`). A host with only `192.168.1.10/24` cannot reach it.
+
+Recovery: TFTP keeps running at the `netboot>` prompt. On the USB-C console log
+in as `sima` / `edgeai`, then:
+
+```bash
+sudo ip addr add 192.168.1.20/24 dev end0     # ramdisk only, gone at next boot
+```
+
+and at the host's `netboot>` prompt type `f 192.168.1.20`. `sima-cli` checks the
+MAC against the one it saved, copies `troot_blob.be` and the 1.7 GB image
+(about 17 s), programs tRoot (`SPI upgrade verified (7720416 bytes)`), writes
+eMMC, and offers to reboot into it. From the `y` at the setup prompt to the 3.0.0
+login took about 25 minutes, including the manual recovery above.
+
+Not tried: giving the host NIC a link-local address, or a DHCP server on the
+link, either of which may let `--autoflash` finish on its own.
+
+## 3. Stock 3.0.0
+
+- Boots `tRoot booted eMMC slot A, boot partition 1`. U-Boot picks
+  `modalix-som_16g.dtb` from the board id.
+- Command line carries `simaai.bootdev=/dev/mmcblk0p1`. `boot.A` is mounted at
+  `/boot` and `/var/uboot`.
+- U-Boot keeps its environment in `uboot.env` on the boot partition of the
+  slot tRoot booted (`CONFIG_ENV_IS_IN_FAT`, `env_fat_get_dev_part()` in
+  SiMa's `board.c`), so `saveenv` and `fw_setenv` change only that slot. The
+  update copies it to the new slot. The `CONFIG_ENV_IS_NOWHERE` comment in
+  SiMa's `boot.scr` is out of date.
+- `fw_printenv` reads `/var/uboot/uboot.env`; `dtbos` is empty.
+- The live device tree has `__symbols__`, so overlays apply.
+- **Networking:** `end0` has only `end0-dhcp` (autoconnect priority 200) and
+  `end0-ll` (150). There is no static profile, so on a link without DHCP the
+  board is reachable only at its link-local address. For the direct link:
+
+  ```bash
+  sudo nmcli con add type ethernet ifname end0 con-name end0-static \
+      ipv4.method manual ipv4.addresses 192.168.1.20/24 ipv4.gateway 192.168.1.10 \
+      connection.autoconnect-priority 300
+  sudo nmcli con up end0-static
+  ```
+
+  The priority has to beat 200. The profile lives in `/data/overlay` and
+  survives updates.
+
+## 4. Provision on 3.0.0
+
+```bash
+ssh-keygen -R 192.168.1.20          # the flash changes the host key
+./provision.sh JAJ sima@192.168.1.20
+```
+
+`install.sh` printed `booted from /dev/mmcblk0p1, mounted at /boot` and patched
+`boot.A`'s `boot.scr.uimg`. After reboot U-Boot printed `applied ark-jaj.dtbo`
+and the model was `ARK Just a Jetson with SiMa Modalix SoM`. The IMX219 probes
+fail with `-121` when no cameras are attached.
+
+## 5. 3.0.0 → 3.0.1 (from the host, no board internet)
+
+```bash
+sima-cli update --ip 192.168.1.20 -v 3.0.1
+```
+
+The host downloads the signed SWU and pushes it. With only the ARK files in the
+overlay, `sima-cli` reported that package metadata matched and did not offer an
+overlay reset. It warns that 207 local files in `/data/overlay/upper` will keep
+shadowing the new slot: that is the overlay carrying over as designed. The
+update writes slot B and the inactive tRoot copy, then asks for a reboot
+(`--reboot` does it for you).
+
+After the reboot: `tRoot booted eMMC slot B, boot partition 2`,
+`simaai.bootdev=/dev/mmcblk0p2`, `3.0.1_master_B2798`, and
+`sima-cli update --inspect` shows B running and valid with A (3.0.0) as
+fallback. As expected, the model is back to `SiMa.ai Modalix SoM 16Gig Board`:
+`boot.B` is stock. The ARK services, the static network profile and the stale
+`/etc/ark_modalix` survive in the overlay.
+
+The SSH host key changes with the update (it is part of the image, not the
+overlay), so clear it again before provisioning.
+
+## 6. Provision on 3.0.1
+
+```bash
+ssh-keygen -R 192.168.1.20
+./provision.sh JAJ sima@192.168.1.20
+```
+
+`install.sh` printed `booted from /dev/mmcblk0p2, mounted at /boot` and patched
+`boot.B`. A second run printed `boot script already requests ark-jaj.dtbo` and
+changed nothing. After reboot: `applied ark-jaj.dtbo`, ARK model, no failed
+units.
+
+Carrier checks on 3.0.1 with the overlay:
+
+- `scripts/i2c-jaj-test.sh`: FUSB301 at 0x25 on I2C0; 0x45, 0x50 (bound) and
+  0x58 on I2C1.
+- `/dev/spidev0.0` and `/dev/spidev1.0` exist.
+- The `smifb` display driver loads; HDMI-A-1 reported `disconnected`, so there
+  is no `fb0`.
+- USB host and the USB4715 hub enumerate. There is no UDC (`/sys/class/udc`).
+- Both IMX219 probes fail with -121: nothing answered at 0x10.
+
+## 7. PAB V3
+
+Same day, a Jetson PAB V3 with another 16 GB UART1 SoM (`Board-id: 0x3144`).
+Its Ethernet goes through the carrier's KSZ8795 switch to the office LAN
+(DHCP, `192.168.7.143`); the host reached it over WiFi. Start: SiMa 2.1.2,
+`ark-pab-v3` overlay 1.0.0, ARK-OS 1.3.0. End: 3.0.1 on slot B, 3.0.0 on
+slot A, `ark-pab-v3` overlay loaded on both.
+
+The switch stays in reset until something drives `SWITCH_RSTn`, so `end0` is
+down on every stock boot: after the 2.1.3 update, after the flash and after the
+3.0.1 update, until the overlay is installed again. Each time the board was
+stopped at U-Boot on the USB-C console and the commands in
+`recipes-bsp/u-boot/files/gpios-ark-pab-v3.cmd` were run before `boot`. The
+stock kernel then gets a 100 Mb/s link and a DHCP lease without the overlay.
+The repo's Linux-side route works too: on a stock 3.0.1 boot,
+`BOARD_IP=192.168.7.143 ./provision.sh PAB_V3 --serial` released the switch
+through `/dev/mem` from the console, set that address, and installed the
+overlay over SSH. Without `BOARD_IP` it uses the direct-link `192.168.1.20`.
+
+### 2.1.2 → 2.1.3
+
+`sima-cli update -y` stopped at once with `sudo: simaai-ota: command not
+found`, before changing anything. `simaai-ota` comes from
+`simaai-palette-modalix`, which was not installed. The board's logs show:
+
+- an `apt upgrade` on 2026-08-21 19:11 that never finished (no end in the apt
+  history). It moved 14 SiMa userland packages to 2.1.3 but left the kernel,
+  U-Boot and tRoot on 2.1.2, and `simaai-palette-modalix` 2.1.3 only unpacked;
+- `simaai-palette-modalix` removed at 22:56:41 by a direct `dpkg` call (no apt
+  history entry), 20 s before an ARK-OS install started. The ARK-OS install's
+  apt entry removes nothing. The logs do not say what removed it.
+
+`simaai-palette-modalix` 2.1.3 depends on `fluent-bit` exactly 5.1.1, and the
+Fluent Bit repository now offers 5.2.1, so it has to be pinned:
+
+```bash
+sudo apt-get install simaai-palette-modalix=2.1.3 fluent-bit=5.1.1   # removed nothing
+/data/sima-cli/.venv/bin/sima-cli update -y
+```
+
+The update then ran as on the JAJ: tRoot `SPI upgrade verified (2968976
+bytes)`, U-Boot build 4837. ARK-OS stayed installed until the flash.
+
+### Stock U-Boot does not netboot through the switch
+
+On U-Boot 2.1.3, after the GPIO commands, `dhcp` sent 17 BOOTP requests and
+got no answer; Linux on the same boot got a link and a lease right away.
+The likely reason, from [`bringup-pab-v3.md`](bringup-pab-v3.md): stock
+U-Boot sets the MAC to 100M when the copper link is 100M, where the ARK U-Boot
+patches keep it at 1G GMII. This was not traced further. So the TFTP netboot (`flash_netboot.sh`,
+`netboot-elxr-pab-v3.sh`) cannot load SiMa's netboot image on a PAB V3 with
+stock U-Boot.
+
+### 2.1.3 → 3.0.0: SiMa's netboot ramdisk loaded from eMMC
+
+U-Boot only has to load the netboot kernel, DTB and ramdisk; once the switch
+is released the ramdisk has a link. So the files went onto the 2.1.3 `/boot`
+(512 MB vfat, 357 MB free) and U-Boot loaded them with `load mmc` in place of
+`tftp`, otherwise following SiMa's `netboot.scr.uimg`.
+
+1. Copy `fitImage`, `simaai-image-palette-modalix.cpio.gz` and
+   `modalix-som_16g.dtb` (332 MB) from the `sima-cli` netboot cache
+   (`/tmp/sima-cli/netboot/<id>/content/`, filled by any
+   `sima-cli bootimg -v 3.0.0 --netboot` run) to `/boot/netboot30/`.
+2. On the host, run `./scripts/flash_netboot.sh` without `DEVKIT_IP`.
+   `sima-cli` 2.1.23 offers to give a spare host NIC a permanent link-local
+   address, then lists the DevKits it finds on the LAN and offers to
+   reconfigure and reboot the one you pick. Answer `n` to both; it then waits
+   at `netboot>`.
+3. Stop the board at U-Boot, run the GPIO commands, then:
+
+   ```
+   setenv netcfg dhcp
+   setenv nfs_linux_intf_cmd
+   run fix_rootfs_cpio
+   load mmc 0:3 ${fdt_addr} netboot30/modalix-som_16g.dtb
+   fdt addr ${fdt_addr}
+   load mmc 0:3 0x1100000000 netboot30/fitImage
+   # ramdisk in 16 MiB pieces: load mmc 0:3 <addr> <file> <bytes> <offset>
+   load mmc 0:3 0x107d000000 netboot30/simaai-image-palette-modalix.cpio.gz 0x1000000 0x0
+   load mmc 0:3 0x107e000000 netboot30/simaai-image-palette-modalix.cpio.gz 0x1000000 0x1000000
+   ...                                    # 19 loads for the 3.0.0 ramdisk
+   load mmc 0:3 0x108f000000 netboot30/simaai-image-palette-modalix.cpio.gz 0x5b050e 0x12000000
+   crc32 0x107d000000 0x125b050e          # must match the file's CRC32 (eb8b0b6a)
+   bootm 0x1100000000#conf 0x107d000000:125b050e ${fdt_addr}
+   ```
+
+   `0x107d000000` is the 2.1.3 `cpio_addr`; `bootm` checks the FIT's sha256
+   but nothing checks the ramdisk, hence the `crc32`.
+4. The ramdisk took a DHCP lease (`netcfg=dhcp`) at the board's usual address.
+   At `netboot>`: `f 192.168.7.143`. `sima-cli` copied the tRoot blob and the
+   1.7 GB image, programmed tRoot (`SPI upgrade verified (7720416 bytes)`),
+   wrote eMMC in 380 s and rebooted. With an IP given and no `--devkit` setup,
+   `f` skips the MAC check and only requires `root=/dev/ram0` on the board.
+
+One `load` of the whole 308 MB ramdisk does not work on U-Boot 2.1.3: two such
+loads of the same file gave two different CRC32s, neither the file's, and the
+kernel panicked with `No working init found`. About three minutes later the
+board reset itself (probably a watchdog) and booted 2.1.3 again. The 23 MB `fitImage` loads
+fine in one piece (its hash checks out), and all nineteen 16 MiB loads matched
+the file.
+
+The flash rewrites the partition table, so `netboot30/` is gone afterwards.
+
+### 3.0.0 and 3.0.1
+
+- First boot of 3.0.0 (slot A, U-Boot build 2499): GPIO commands at U-Boot,
+  DHCP lease, `ssh-keygen -R 192.168.7.143`, `./provision.sh PAB_V3
+  sima@192.168.7.143`. On the next boot U-Boot printed `applied
+  ark-pab-v3.dtbo`, the overlay's hogs held `switch_rst_n` and `sw_pmen` high,
+  and `end0` came up at 100 Mb/s with no help.
+- `sima-cli update --ip 192.168.7.143 -v 3.0.1` from the host ran as on the
+  JAJ (209 overlay files kept, slot B). Slot B's boot partition is stock, so
+  `end0` was down again: GPIO commands at U-Boot, `ssh-keygen -R`, provision,
+  reboot.
+- `sima-cli update --ip 192.168.7.143 --inspect`: B running and valid, A
+  (3.0.0) fallback, no upgrade pending.
+
+Checks on 3.0.1 with the overlay:
+
+- `end0` 100 Mb/s full duplex with an office DHCP lease.
+- FUSB301 at 0x25 on I2C0 and the EEPROM at 0x50 on I2C1 bound; the unique ID
+  at 0x58 reads back.
+- No failed units.
+- Both IMX219 probes fail with -121, HDMI reports `disconnected` (`smifb`
+  loaded), no FMU on USB, no NVMe. The 2.1.2 baseline on this board was the
+  same: no cameras, monitor, flight controller or NVMe were attached.
+- No `spidev`; the PAB V3 overlay defines none.
+
+To power down at the end, `systemctl poweroff` did not turn the SoM off. It
+reset and booted again, then reset itself three more times at exactly 60 s
+intervals (tRoot boot-attempt count stayed 0, no shutdown messages), then
+stayed up. The cause was not found. `systemctl halt` reached `reboot: System
+halted` with all filesystems unmounted, and the supply was switched off after
+that.
+
+PAB and No-UART1 SoMs were not tested on 3.0.
+
+## Production notes
+
+- SiMa publishes netboot images for 3.0.1 as well (`SDK3.0.1/.../
+  modalix-tftp-boot-minimal.tar.gz` and `elxr-palette-modalix-3.0.1-arm64.img.gz`),
+  so `bootimg -v 3.0.1 --netboot` should skip the 3.0.0 + update hop. Not run.
+- `bootimg --images <dir>` flashes from pre-downloaded images, so a bench host
+  needs no SiMa login at flash time.
+- SiMa requires 2.1.3 before 3.0, for `bootimg -v 3.0.1` too. A stock SoM
+  below 2.1.3 needs step 1 first, and that needs internet on the board
+  (`repo.sima.ai`). A SoM that already runs 2.1.3 or 3.0 can go straight to
+  the netboot.
+- Before `sima-cli update` on any 2.1.x board that was changed after it was
+  flashed, check `command -v simaai-ota`. If it is missing, reinstall
+  `simaai-palette-modalix` as in section 7.
+- PAB V3: stock U-Boot cannot TFTP through the KSZ switch, so its SoMs need the
+  eMMC route in section 7 or a conversion on a JAJ or SiMa DevKit before they
+  go into the PAB V3. Converting on a JAJ uses SiMa's netboot unchanged.

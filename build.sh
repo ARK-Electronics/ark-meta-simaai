@@ -57,6 +57,18 @@ fi
 echo "==> Machine: $MACHINE"
 echo "==> Workspace: $WS"
 
+# bitbake cuts task network access with an unprivileged user namespace. If
+# unshare() is refused it carries on, but Ubuntu 24.04+ AppArmor lets unshare()
+# through and denies the uid_map write, and then every do_unpack fails.
+if command -v unshare >/dev/null 2>&1 && ! unshare -Ur true 2>/dev/null; then
+    if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = "1" ]; then
+        echo "ERROR: AppArmor blocks unprivileged user namespaces; bitbake tasks will fail." >&2
+        echo "       sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0   # until reboot" >&2
+        exit 1
+    fi
+    echo "WARNING: unprivileged user namespaces are unavailable; bitbake runs tasks without network isolation." >&2
+fi
+
 # GNU tar >= 1.35 uses openat2(), which pseudo cannot intercept; without this
 # shim do_package fails in perform_packagecopy for every recipe.
 # See scripts/hosttools/no_openat2.c
@@ -101,6 +113,6 @@ ls -lh "$DEPLOY"/*.{wic.gz,wic.bmap,Image,dtb,bin} 2>/dev/null || ls -lh "$DEPLO
 echo
 echo "Flash with:"
 echo "  ./flash.sh $MACHINE --device /dev/sdX     # removable NVMe/USB (host-side)"
-echo "  ./flash.sh $MACHINE --netboot             # sima-cli TFTP + eMMC (needs serial+eth)"
+echo "  ./flash.sh $MACHINE --netboot             # SiMa stock eLxr 3.0.0 to eMMC, not this build"
 echo
 echo "Deploy dir: $DEPLOY"

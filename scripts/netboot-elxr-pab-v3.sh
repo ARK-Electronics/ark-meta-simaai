@@ -9,7 +9,10 @@ set -euo pipefail
 # the office NIC (enp5s0 / wlp4s0) — that poisons ARP.
 IFACE="${IFACE:-enx9c69d38062de}"
 HOST_IP="${HOST_IP:-192.168.1.10}"
-FWVER="${FWVER:-2.1.2}"
+# SiMa 3.0.0 is the netboot image; `sima-cli update --ip <ip> -v 3.0.1` from
+# the host afterwards moves it to the newest release. SiMa requires a 2.1.x
+# board to be on 2.1.3 before it netboots 3.0.
+FWVER="${FWVER:-3.0.0}"
 
 # Prefer the user who invoked sudo (sima-cli lives under their home)
 if [ -n "${SUDO_USER:-}" ] && [ "${SUDO_USER}" != "root" ]; then
@@ -19,7 +22,8 @@ else
 fi
 export HOME="$REAL_HOME"
 export PATH="${REAL_HOME}/.local/bin:${PATH}"
-export PYTHONPATH="${REAL_HOME}/.sima-cli/lib${PYTHONPATH:+:$PYTHONPATH}"
+# No PYTHONPATH here: the old ~/.sima-cli/bin wrapper sets its own, and
+# ~/.sima-cli/lib ahead of the venv would load the old sima_cli package.
 
 echo "==> Adding $HOST_IP/24 on $IFACE (keeping existing addresses)"
 ip addr show dev "$IFACE" | grep -q "inet $HOST_IP/" \
@@ -30,7 +34,11 @@ ip -br addr show dev "$IFACE"
 
 SIMA_CLI="${SIMA_CLI:-}"
 if [ -z "$SIMA_CLI" ]; then
-    if [ -x "${REAL_HOME}/.local/bin/sima-cli" ]; then
+    # SiMa's current installer uses the venv; ~/.local/bin may still point at
+    # an older pre-venv copy.
+    if [ -x "${REAL_HOME}/.sima-cli/.venv/bin/sima-cli" ]; then
+        SIMA_CLI="${REAL_HOME}/.sima-cli/.venv/bin/sima-cli"
+    elif [ -x "${REAL_HOME}/.local/bin/sima-cli" ]; then
         SIMA_CLI="${REAL_HOME}/.local/bin/sima-cli"
     elif [ -x "${REAL_HOME}/.sima-cli/bin/sima-cli" ]; then
         SIMA_CLI="${REAL_HOME}/.sima-cli/bin/sima-cli"
@@ -43,6 +51,17 @@ if [ -z "$SIMA_CLI" ] || [ ! -x "$SIMA_CLI" ]; then
     exit 1
 fi
 echo "==> Using sima-cli: $SIMA_CLI (HOME=$HOME)"
+
+# The 3.0 conversion and netboot pages ask for sima-cli 2.1.19 and 2.1.21.
+version_ge() { [ "$(printf '%s\n' "$2" "$1" | sort -V | head -n1)" = "$2" ]; }
+if version_ge "$FWVER" 3.0.0; then
+    have="$("$SIMA_CLI" --version 2>/dev/null | grep -oE '[0-9]+(\.[0-9]+)+' | head -n1 || true)"
+    if [ -z "$have" ] || ! version_ge "$have" 2.1.21; then
+        echo "sima-cli ${have:-unknown} is older than 2.1.21, which SiMa $FWVER needs:" >&2
+        echo "  curl -fsSL https://artifacts.neat.sima.ai/sima-cli/linux-mac.sh | bash" >&2
+        exit 1
+    fi
+fi
 
 cat <<MSG
 
@@ -69,7 +88,10 @@ At the host netboot> prompt (only c / f / q — never U-Boot commands):
   c          # list clients
   f          # flash eMMC (wait until ramdisk SSH is up — U-Boot ping is not enough)
 Then power-cycle. Stock eLxr U-Boot overwrites the SGMII patches; run
-pab-v3-firstboot.sh again after a fresh flash.
+pab-v3-firstboot.sh again after a fresh flash. On 3.0.0: firstboot, then
+from the host sima-cli update --ip 192.168.1.20 -v 3.0.1 (the direct link has
+no internet). The update boots a stock slot, so firstboot again, then
+./provision.sh PAB_V3.
 ========================================================================
 
 MSG

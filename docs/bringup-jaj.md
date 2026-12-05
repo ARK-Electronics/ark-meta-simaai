@@ -66,7 +66,7 @@ SETUP_INSTALL_DEPS=1 ./setup.sh
 ./setup.sh /path/to/ark-modalix-yocto
 ```
 
-This clones poky scarthgap, `meta-simaai`, OE layers, and links `ark-meta-simaai`.
+This clones poky scarthgap-5.0.16, `meta-simaai` 2.1.3, OE layers, and links `ark-meta-simaai`. Re-running it moves clean existing clones to those pins. SiMa has no 3.0 Yocto layer; 3.0 boards run stock eLxr plus the overlay package.
 
 ## 2. Build
 
@@ -102,7 +102,8 @@ Summary:
 
 1. Host Ethernet static **192.168.1.10/24** (direct to carrier GbE is fine).  
 2. `sima-cli login` (SiMa developer account).  
-3. Host: `sudo ~/.sima-cli/.venv/bin/sima-cli bootimg --boardtype modalix --fwtype yocto -v 2.1.1 --netboot`  
+3. Host: `sudo "$(which sima-cli)" bootimg --boardtype modalix --fwtype yocto -v 2.1.3 --netboot`  
+   (`./flash.sh` defaults to stock eLxr 3.0.0; `FWTYPE=yocto VERSION=2.1.3` selects SiMa's Yocto image)  
 4. U-Boot: `setenv boot_targets net; saveenv; boot`  
 5. Host netboot prompt: `f` to flash eMMC.  
 6. Power-cycle.
