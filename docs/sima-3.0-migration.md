@@ -364,7 +364,7 @@ shadows the new slot's. `apt` therefore sees the develop versions, not 3.0.1's.
 
 `ssh-keygen -R 192.168.7.226`, then `./provision.sh PAB sima@192.168.7.226`
 patched slot B's boot script and left `fdt_name` to the SoM id. The overlay was
-built from `112f965` plus a local change, not in this branch, that leaves
+built from `112f965` plus a change, committed on 2026-12-08, that leaves
 `FMU_RST_REQ` unhogged. Checks on 3.0.1 with the overlay:
 
 - Model `ARK Jetson PAB with SiMa Modalix SoM`. The camera PWDN, `VBUS_SENSE`
@@ -422,6 +422,29 @@ model, hogs, EEPROM (`pagesize` 8 live, ID
 reads back), camera mux, `spidev0.0`, NVMe, FMU USB and MAVLink over USB as
 before, no FUSB301 node, `uart13` disabled, no failed units. The JAJ and
 PAB V3 overlays were not booted (comment and `pagesize` changes only).
+
+### FMU reset (2026-12-08)
+
+ARK-OS resets the FMU by pulsing `fmu_rst_req` high for 100 ms
+(`/usr/lib/ark-os/scripts/fmu_gpio.py`). It needs the line named and not
+hogged, as `ark-pab.dtso` now leaves it; a gpio-hog makes the request fail
+with EBUSY. Tested on this PAB with ARK-OS `1.3.1+bianca`:
+
+- `reset_fmu_fast.py` run directly, and the Autopilot page's `/reset-fmu` and
+  `/reset-fmu-bootloader` through nginx: each time the FMU's
+  `SYSTEM_TIME.time_boot_ms` restarted from zero and USB re-enumerated as
+  `ARK BL FMU v6S.x` for about 5 s, then as `ARK FMU v6S.x`.
+- A cold power-up and a warm SoM reboot did not reset the FMU: its uptime
+  carried on, with one USB enumeration at boot.
+- The line reads low when idle. After the first pulse the SoC keeps driving it
+  low instead of leaving it to the pulldown.
+- libgpiod 2.2.1's `gpioset` rejects the `--mode=time` that `fmu_gpio.py` tries
+  first, so every reset logs that error before the gpio chardev ioctl does the
+  pulse.
+- `mavlink-router` exits when the FMU's USB device goes away, and systemd
+  restarts it about twice per reset. Its unit allows 5 starts in 60 s, so
+  three resets inside a minute leave it failed until `systemctl reset-failed`
+  and a start, or a reboot. The reset still reports success.
 
 ### TELEM2 after a SoM reboot (open)
 

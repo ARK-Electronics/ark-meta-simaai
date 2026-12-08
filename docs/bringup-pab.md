@@ -128,7 +128,8 @@ Also hogged high at boot:
 |-----|--------|---------|---------|
 | `VBUS_SENSE_BOOTLOADER` | 206 | GPIO07 / SIO6[7] | FMU USB sense (drive **high**) |
 | `USB2_USBSS0_VBUS_EN` | 218 | GPIO12 / SIO7[4] | USB-A J33 load switch (drive **high**) |
-| `FMU_RST_REQ` | 228 | GPIO13 / SIO7[5] | FC reset request (drive **low**; high asserts reset path) |
+
+`FMU_RST_REQ` (SODIMM 228, GPIO13 / SIO7[5]) is named `fmu_rst_req` and is **not** hogged. ARK-OS pulses it high for 100 ms to reset the flight controller. The carrier 1V8 pulldown holds it low until the first pulse; after that the SoC keeps driving it low. A gpio-hog on that line makes `reset_fmu_fast.py` fail with EBUSY.
 
 ```bash
 # After reboot, hogs should show in debugfs:
@@ -144,6 +145,7 @@ ls -l /dev/ttyACM*
 | Still “Just a Jetson” model | `dtbos` still `ark-jaj.dtbo` — redeploy PAB script + reboot |
 | No `0x70` on CAM I2C | Power, FFC seating, `i2c52` status, TCA9546 reset |
 | No ARKV6S / no `/dev/ttyACM0` | `vbus_sense_bootloader` hog high? Micro USB unplugged? FMU seated and powered? |
+| Autopilot page reset does nothing | `fmu_rst_req` must be named and not hogged. `reset_fmu_fast.py` returns EBUSY while a gpio-hog owns SIO7 line 5 |
 | No MAVLink on `/dev/ttyS0` after a SoM reboot | Open issue on the Rev 2 SoM: on about half of boots nothing reaches UART1 RX (`rx:0` in `/proc/tty/driver/serial`) while PX4 sends on TELEM2. Reboot the SoM; USB MAVLink is unaffected. See section 8 of [sima-3.0-migration.md](sima-3.0-migration.md) |
 | Key E empty | Expected on Modalix |
 | Mini-DP no video | Expected — HDMI vs DP mismatch (see prior PAB notes) |

@@ -163,7 +163,7 @@
 		"gpio10",
 		"gpio11",
 		"usbss0_vbus_en",	/* SODIMM 218 — USB2_USBSS0_VBUS_EN */
-		"fmu_rst_req",		/* SODIMM 228 — FMU_RST_REQ (keep low) */
+		"fmu_rst_req",		/* SODIMM 228 — FMU_RST_REQ, not hogged */
 		"gpio14_fan_pwm",
 		"gpio15";
 
@@ -176,17 +176,12 @@
 
 	/*
 	 * FMU_RST_REQ_1V8 = SODIMM 228 = GPIO13 = SIO7[5].
-	 * Level-shifted to FMU_RST_REQ_3V3 → open-drain NAND → FMU_nRST.
-	 * Must stay low in normal run so the companion is not requesting a
-	 * flight-controller reset. Carrier also has a 1V8 pulldown; drive low
-	 * explicitly so a floating/muxed pad cannot assert reset.
+	 * Level-shifted to FMU_RST_REQ_3V3, then an open-drain NAND to FMU_nRST.
+	 * Active-high: ARK-OS pulse_fmu_reset() drives it high for 100 ms.
+	 * Leave it unclaimed. A gpio-hog makes that claim return EBUSY, so the
+	 * Autopilot page reset button does nothing. The carrier 1V8 pulldown
+	 * holds the pad low while userspace has not requested the line.
 	 */
-	fmu-rst-req-hog {
-		gpio-hog;
-		gpios = <5 0>;
-		output-low;
-		line-name = "fmu_rst_req";
-	};
 };
 
 /* Parent bus for CAM_I2C → TCA9546 */
