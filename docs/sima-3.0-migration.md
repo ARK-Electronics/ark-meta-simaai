@@ -364,15 +364,16 @@ shadows the new slot's. `apt` therefore sees the develop versions, not 3.0.1's.
 
 `ssh-keygen -R 192.168.7.226`, then `./provision.sh PAB sima@192.168.7.226`
 patched slot B's boot script and left `fdt_name` to the SoM id. The overlay was
-built from `112f965` plus a local, uncommitted `ark-pab.dtso` change that
-leaves `FMU_RST_REQ` unhogged. Checks on 3.0.1 with the overlay:
+built from `112f965` plus a local change, not in this branch, that leaves
+`FMU_RST_REQ` unhogged. Checks on 3.0.1 with the overlay:
 
 - Model `ARK Jetson PAB with SiMa Modalix SoM`. The camera PWDN, `VBUS_SENSE`
   and USB-A VBUS hogs are high; `fmu_rst_req` is named and not hogged.
 - The PAB has no FUSB301: its SoM USB0 goes through an FSUSB42 mux to either
-  the FMU or the Micro USB port (sheet 10). `ark-pab.dtso` still declares a
-  FUSB301 at 0x25 on I2C0 (copied from the JAJ). Nothing answers, and ARK-OS's
-  USB init logs `FUSB301 not found` and skips Type-C.
+  the FMU or the Micro USB port (sheet 10). The overlay tested here still
+  declared one at 0x25 on I2C0 (copied from the JAJ); nothing answered.
+  ARK-OS's USB init logs `FUSB301 not found` and skips Type-C. The overlay
+  audit below removed the node.
 - EEPROM at 0x50 on I2C1 (`at24` bound, blank); its unique ID at 0x58 reads
   back. TCA9546 at 0x70, four IMX219 clients at 0x10 (no sensor answered:
   -121), `spidev0.0`, NVMe (477 GB).
@@ -387,11 +388,52 @@ leaves `FMU_RST_REQ` unhogged. Checks on 3.0.1 with the overlay:
     (`MAV_1_CONFIG` 102, `MAV_1_MODE` 2, `SER_TEL2_BAUD` 921600). SoM UART1
     (SODIMM 203/205) is wired to TELEM2 (sheet 11). On `/dev/ttyS0`
     (`401a000.uart`), the HEARTBEAT arrives and the
-    `AUTOPILOT_VERSION` request is answered. `ttyS1` and `ttyS2` are silent.
+    `AUTOPILOT_VERSION` request is answered, on boots where the link comes
+    up at all (see "TELEM2 after a SoM reboot" below). `ttyS1` and `ttyS2`
+    are silent.
 - `sima-cli update --ip 192.168.7.226 --inspect`: B running and valid, A
   (`3.0.0_develop_B1307`) fallback and valid, no upgrade pending, not rolled
   back. It prints the slot table at once, then spends over 10 minutes
   analyzing the overlay.
+
+### Overlay audit against the schematics
+
+The same day, all three overlays were checked against their schematics (JAJ
+Rev 2.0, PAB Rev 3.0, PAB V3 Rev 3.0) to drop anything the board does not have:
+
+- PAB: removed the FUSB301 node, and `uart13` with its `serial2` alias.
+  SODIMM 207/209, where `uart13` sits, are TELEM2's RTS/CTS to the FMU
+  (R165/R166, sheet 11), not a spare UART as on the JAJ. Also dropped
+  `i2c-mux,deselect-on-exit`, which the pca954x driver does not read, and
+  corrected the comments (I2C0 goes to J36; SPI0 is level-shifted to J21 at
+  3.3 V; UART0 only reaches Key E J30; SODIMM 112 is SPI1_CS1#; USB0_VBUS_DETn
+  is Q10's open drain).
+- JAJ and PAB V3: every node matches the board, FUSB301 included (JAJ U24,
+  PAB V3 U9). JAJ comments corrected (no 40-pin header, I2C pull-ups are on the
+  SoM, shunt is R9, I2C2 goes to Key E J30, UART0 to J5).
+- All three: EEPROM `pagesize` 16 → 8. The AT24CSW010 writes at most 8 bytes
+  per page, so 16 could corrupt a write that crosses a page.
+
+Each new overlay applies to all six 3.0.1 base DTBs, and the decompiled
+difference from the old one is exactly the items above. Only the PAB was
+booted with its new overlay (again with the local `FMU_RST_REQ` change):
+model, hogs, EEPROM (`pagesize` 8 live, ID
+reads back), camera mux, `spidev0.0`, NVMe, FMU USB and MAVLink over USB as
+before, no FUSB301 node, `uart13` disabled, no failed units. The JAJ and
+PAB V3 overlays were not booted (comment and `pagesize` changes only).
+
+### TELEM2 after a SoM reboot (open)
+
+Over 15 SoM reboots that day, MAVLink from TELEM2 reached `/dev/ttyS0` on 8
+and nothing arrived on 7. On a silent boot PX4's `mavlink status` shows
+instance 1 (TELEM2, Onboard) sending about 21 KB/s with flow control off, the
+FMU has not restarted, and the SoC UART counts `rx:0`: no edges reach it. The
+pad configuration of SIO1 pins 4/5 is the same on good and silent boots. It
+happened with `uart13` on and off, and with SiMa's `usb_uart60` hog kept or
+overridden, so it is not the overlay. A reboot that brings the link up keeps
+it up. The cause is not known; the UART1 path between the carrier level
+shifter U24 and the SoC on this Rev 2 SoM is the suspect. MAVLink over USB
+worked on every boot.
 
 Tested on 3.0.1 so far: JAJ and PAB V3 with 16 GB UART1 SoMs, and this PAB
 with a Rev 2 No-UART1 SoM. CAN PAB and other SoMs were not.
