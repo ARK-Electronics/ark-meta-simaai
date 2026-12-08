@@ -12,7 +12,8 @@ The netboot wipes eMMC. ARK-OS went with it, and there is no Debian 13 build of
 `ark-os-modalix` yet.
 
 Sections 1 to 6 are the JAJ. Section 7 is a PAB V3 converted the same day,
-which needed a different route to 3.0.
+which needed a different route to 3.0. Section 8 is a PAB with a Rev 2 SoM,
+moved from a 3.0.0 pre-release to 3.0.1 on 2026-12-07.
 
 ## 1. 2.1.x → 2.1.3 (on the board, needs internet)
 
@@ -315,7 +316,71 @@ stayed up. The cause was not found. `systemctl halt` reached `reboot: System
 halted` with all filesystems unmounted, and the supply was switched off after
 that.
 
-PAB and No-UART1 SoMs were not tested on 3.0.
+## 8. PAB, Rev 2 SoM (2026-12-07)
+
+A Jetson PAB with a Modalix Rev 2 SoM, whose UART and USB layout was changed
+for the PAB. `/etc/hwrevision` reads board ID `0x154`. U-Boot picks the
+No-UART1 DTB by itself (`SiMa.ai Modalix SoM 16Gig No UART1 Board`,
+`console=ttynull`); the environment sets no `fdt_name`. The board was on the
+office LAN (DHCP, `192.168.7.226`) with no SoM console attached, so all of
+this went over SSH.
+
+Start: SiMa `3.0.0_develop_B1307`, a pre-release build, on slot A, with a dev
+build of the PAB overlay and ARK-OS `1.3.1+bianca`. The A/B control block was
+still at its factory default, and Linux saw about 5 GB of RAM. `/data/overlay`
+held 5.7 GB (204,000 entries): ARK-OS plus packages installed with apt (build
+tools, Python 3.13, MAVSDK). None of SiMa's own files were in it.
+
+The board was already on 3.0, so it took the host-side A/B update, not a
+netboot. That keeps `/data` and ARK-OS, and the develop build stays in slot A
+as the fallback:
+
+```bash
+sima-cli update --ip 192.168.7.226 -v 3.0.1 --dryrun
+sima-cli update --ip 192.168.7.226 -v 3.0.1     # answer y to install into slot B
+```
+
+- `sima-cli` could not analyze this overlay (`findmnt --mountpoint /oldroot`
+  fails on the develop build), so it neither offered nor warned about an
+  overlay reset. Do not add `--yes` on a board whose overlay you want to keep:
+  when `sima-cli` does flag the overlay, `--yes` chooses the overlay reset.
+- SiMa's pre-update step prints every overlay entry before it writes
+  anything. With 204,000 entries that took about 10 minutes.
+- The update programmed tRoot (`SPI upgrade verified (7654880 bytes)`), wrote
+  slot B and initialized the control block.
+
+After the reboot: `3.0.1_master_B2798` on slot B, `end0` at 1 Gb/s with the
+same lease, 13.7 GB of RAM visible. The PAB needs no overlay for Ethernet: the
+SoM's Marvell 88E1510 links over SGMII straight to the jack. The ARK-OS
+services came back from the overlay. `dpkg` still lists the develop build's
+SiMa packages, because the overlay's package database shadows the new slot's.
+
+`ssh-keygen -R 192.168.7.226`, then `./provision.sh PAB sima@192.168.7.226`
+patched slot B's boot script and left `fdt_name` to the SoM id. The overlay was
+built from `112f965` plus a local, uncommitted `ark-pab.dtso` change that
+leaves `FMU_RST_REQ` unhogged. Checks on 3.0.1 with the overlay:
+
+- Model `ARK Jetson PAB with SiMa Modalix SoM`. The camera PWDN, `VBUS_SENSE`
+  and USB-A VBUS hogs are high; `fmu_rst_req` is named and not hogged.
+- FUSB301 at 0x25 on I2C0, EEPROM at 0x50 on I2C1, TCA9546 at 0x70, four
+  IMX219 clients at 0x10 (no sensor answered: -121), `spidev0.0`, NVMe
+  (477 GB).
+- No failed units.
+- Flight controller (ARK FMU v6S, PX4):
+  - USB: the FMU enumerates. Through ARK-OS's `mavlink-router` (UDP 14550)
+    its HEARTBEAT arrives, and a `MAV_CMD_REQUEST_MESSAGE` for
+    `AUTOPILOT_VERSION` is answered.
+  - UART: PX4 runs MAVLink on TELEM2 in Onboard mode at 921600
+    (`MAV_1_CONFIG` 102, `MAV_1_MODE` 2, `SER_TEL2_BAUD` 921600). On SoM UART1,
+    `/dev/ttyS0` (`401a000.uart`), the HEARTBEAT arrives and the
+    `AUTOPILOT_VERSION` request is answered. `ttyS1` and `ttyS2` are silent.
+- `sima-cli update --ip 192.168.7.226 --inspect`: B running and valid, A
+  (`3.0.0_develop_B1307`) fallback and valid, no upgrade pending, not rolled
+  back. It prints the slot table at once, then spends over 10 minutes
+  analyzing the overlay.
+
+Tested on 3.0.1 so far: JAJ and PAB V3 with 16 GB UART1 SoMs, and this PAB
+with a Rev 2 No-UART1 SoM. CAN PAB and other SoMs were not.
 
 ## Production notes
 
@@ -328,6 +393,8 @@ PAB and No-UART1 SoMs were not tested on 3.0.
   below 2.1.3 needs step 1 first, and that needs internet on the board
   (`repo.sima.ai`). A SoM that already runs 2.1.3 or 3.0 can go straight to
   the netboot.
+- `sima-cli update --yes` resets the overlay whenever `sima-cli` flags it.
+  Leave `--yes` off on boards with software to keep (section 8).
 - Before `sima-cli update` on any 2.1.x board that was changed after it was
   flashed, check `command -v simaai-ota`. If it is missing, reinstall
   `simaai-palette-modalix` as in section 7.
