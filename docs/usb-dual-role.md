@@ -33,6 +33,11 @@ PAB V3 has **no USB-A**. Do not confuse carrier USB-C with the SoM USB-C
 FT230X console. `./provision.sh PAB_V3` installs `ark-jaj-usb.service` with a
 PAB V3 drop-in `Environment=ROLE_POLICY=prefer-host`.
 
+The helper ships only for carriers with a FUSB301 (`FUSB301=1` in
+`products/<target>/overlay.conf`: JAJ and PAB V3). The PAB and CAN PAB packages
+do not carry it, and their `install.sh` removes one an older package installed.
+On those carriers USB autosuspend stays at the kernel default.
+
 ## Carrier schematic (JAJ Rev 2.0)
 
 - USB-C: `USBSS0` + `USB0_D±` + FUSB301 + FUSB340 mux

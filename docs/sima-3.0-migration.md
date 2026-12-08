@@ -372,8 +372,9 @@ built from `112f965` plus a local change, not in this branch, that leaves
 - The PAB has no FUSB301: its SoM USB0 goes through an FSUSB42 mux to either
   the FMU or the Micro USB port (sheet 10). The overlay tested here still
   declared one at 0x25 on I2C0 (copied from the JAJ); nothing answered.
-  ARK-OS's USB init logs `FUSB301 not found` and skips Type-C. The overlay
-  audit below removed the node.
+  The JAJ USB helper (`ark-jaj-usb.service`, from this repo's package, not
+  ARK-OS) logged `FUSB301 not found` and skipped Type-C. The overlay audit below
+  removed the node, and the PAB package no longer installs the helper.
 - EEPROM at 0x50 on I2C1 (`at24` bound, blank); its unique ID at 0x58 reads
   back. TCA9546 at 0x70, four IMX219 clients at 0x10 (no sensor answered:
   -121), `spidev0.0`, NVMe (477 GB).

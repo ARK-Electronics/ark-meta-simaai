@@ -168,15 +168,23 @@ else
 fi
 
 install -d /usr/local/sbin
-if [ -f "$HERE/ark-jaj-usb-init.sh" ]; then
-    install -m 0755 "$HERE/ark-jaj-usb-init.sh" /usr/local/sbin/ark-jaj-usb-init.sh
-fi
-if [ -f "$HERE/ark-jaj-usb.service" ]; then
-    install -m 0644 "$HERE/ark-jaj-usb.service" /etc/systemd/system/ark-jaj-usb.service
-    if [ "${USB_HOST_POLICY:-0}" = "1" ]; then
-        mkdir -p /etc/systemd/system/ark-jaj-usb.service.d
-        printf '%s\n' '[Service]' 'Environment=ROLE_POLICY=prefer-host' > /etc/systemd/system/ark-jaj-usb.service.d/pab-v3.conf
+if [ "${FUSB301:-0}" = "1" ]; then
+    if [ -f "$HERE/ark-jaj-usb-init.sh" ]; then
+        install -m 0755 "$HERE/ark-jaj-usb-init.sh" /usr/local/sbin/ark-jaj-usb-init.sh
     fi
+    if [ -f "$HERE/ark-jaj-usb.service" ]; then
+        install -m 0644 "$HERE/ark-jaj-usb.service" /etc/systemd/system/ark-jaj-usb.service
+        if [ "${USB_HOST_POLICY:-0}" = "1" ]; then
+            mkdir -p /etc/systemd/system/ark-jaj-usb.service.d
+            printf '%s\n' '[Service]' 'Environment=ROLE_POLICY=prefer-host' > /etc/systemd/system/ark-jaj-usb.service.d/pab-v3.conf
+        fi
+    fi
+else
+    # No FUSB301 on this carrier. Remove the helper that older packages installed on
+    # every carrier, or that a JAJ or PAB V3 package left when the SoM moved carriers.
+    systemctl disable --now ark-jaj-usb.service 2>/dev/null || true
+    rm -f /etc/systemd/system/ark-jaj-usb.service /usr/local/sbin/ark-jaj-usb-init.sh
+    rm -rf /etc/systemd/system/ark-jaj-usb.service.d
 fi
 if [ "${SYS_POWER:-0}" = "1" ] && [ -f "$HERE/ark-jaj-sys-power.py" ]; then
     install -m 0755 "$HERE/ark-jaj-sys-power.py" /usr/local/sbin/ark-jaj-sys-power.py
@@ -185,9 +193,11 @@ fi
 
 command -v i2cget >/dev/null || apt-get install -y i2c-tools >/dev/null 2>&1 || true
 systemctl daemon-reload
-systemctl enable ark-jaj-usb.service 2>/dev/null || true
-# Overlay is not live until reboot; FUSB programming can fail on stock DT.
-/usr/local/sbin/ark-jaj-usb-init.sh || true
+if [ "${FUSB301:-0}" = "1" ]; then
+    systemctl enable ark-jaj-usb.service 2>/dev/null || true
+    # Overlay is not live until reboot; FUSB programming can fail on stock DT.
+    /usr/local/sbin/ark-jaj-usb-init.sh || true
+fi
 if [ "${SYS_POWER:-0}" = "1" ]; then
     systemctl enable ark-jaj-sys-power.service
     systemctl restart ark-jaj-sys-power.service || true
