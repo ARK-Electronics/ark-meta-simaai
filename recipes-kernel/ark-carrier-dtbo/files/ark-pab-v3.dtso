@@ -212,7 +212,7 @@
 	pabv3_id_eeprom: eeprom@50 {
 		compatible = "atmel,24c01";
 		reg = <0x50>;
-		pagesize = <16>;
+		pagesize = <8>;		/* AT24CSW010 page write is 8 bytes */
 		size = <128>;
 		status = "okay";
 	};
