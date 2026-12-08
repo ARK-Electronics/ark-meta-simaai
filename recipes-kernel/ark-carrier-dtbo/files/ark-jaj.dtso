@@ -34,16 +34,16 @@
  *
  * I2C (005-HW-32 Table 2-8 — module level-shifts I2C0/I2C1 to 3.3 V open-drain):
  *   - I2C0: SODIMM 185 SCL / 187 SDA = SIO0[0]/[1] → DT &i2c00 (typically /dev/i2c-0)
- *     JAJ: 3.3 V pull-ups; J36 pins 4/5 (silk UART2/I2C0) as I2C0_SCL/SDA_EXT;
- *     also the Jetson-style 40-pin I2C0 pair (DevKit names pins 27/28).
- *     FUSB301 @ 0x25 lives on this controller in stock Modalix DT — expect 0x25 on
- *     i2cdetect for i2c00 even with nothing on the carrier header.
+ *     JAJ: J36 pins 4/5 (silk UART2/I2C0) as I2C0_SCL/SDA_EXT, J10 pins 3/4
+ *     (sheet 3), and the carrier's FUSB301 U24 @ 0x25 (sheet 18). The pull-ups
+ *     are on the SoM; the JAJ adds none.
  *   - I2C1: SODIMM 189 SCL / 191 SDA = SIO0[2]/[3] → DT &i2c01 (typically /dev/i2c-1)
- *     JAJ: 2.2 kΩ to 3.3 V; Jetson-style 40-pin I2C1 (DevKit names pins 3/5).
+ *     JAJ: INA238 U4, unique-ID EEPROM U16 and the USB4715 hub's SMBus (U29).
+ *     The pull-ups are on the SoM.
  *     Do NOT load SiMa modalix-som-devkit-uart01 (re-muxes those pins as UART).
  *   - CAM_I2C: separate bus i2c52 (/dev/i2c-4) → FSUSB42 → dual IMX219 @ 0x10
- *   - I2C2: SODIMM 232/234 @ 1.8 V (not level-shifted like 0/1) — &i2c02 enabled
- *     for completeness; not the primary carrier test path.
+ *   - I2C2: SODIMM 232/234 @ 1.8 V (not level-shifted like 0/1) → M.2 Key E
+ *     J30 pins 58/60 (sheet 12)
  *
  * Bench: scripts/i2c-jaj-test.sh  (see docs/bringup-jaj.md § I2C0 / I2C1)
  */
@@ -225,7 +225,7 @@
 };
 
 /* ---- CSI1 (CAM0/J28) + CSI2 (CAM1/J25) pipelines ---- */
-/* CSI0 unused on JAJ for dual IMX219 (no connector to CSI0 lanes). */
+/* CSI0 unused: its data lanes reach J28 only as CAM0 D2/D3, its clock no connector. */
 
 &csi0 {
 	status = "disabled";
@@ -287,12 +287,9 @@
 	clock-noncontinuous;
 };
 
-/* ---- Remove old wrong sensors on i2c00/i2c01 if re-applied ---- */
-/* (fresh overlay replaces nodes only for targets we touch) */
-
 /*
- * Gold-finger I2C0 (SIO0 pins 0–1). Stock Modalix also places FUSB301 here.
- * Keep 400 kHz; external EEPROMs/sensors on J36 or 40-pin I2C0 share this bus.
+ * Gold-finger I2C0 (SIO0 pins 0–1) → J36, J10 and the carrier FUSB301 (U24).
+ * Keep 400 kHz; devices on J36 or J10 share this bus.
  */
 &i2c00 {
 	status = "okay";
@@ -316,11 +313,11 @@
 };
 
 /*
- * Gold-finger I2C1 (SIO0 pins 2–3) — carrier / 40-pin I2C1.
+ * Gold-finger I2C1 (SIO0 pins 2–3) — carrier I2C1.
  * Must stay I2C function (not uart01 alternate overlay).
  *
  * On-board:
- *   INA238 @ 0x45 (A0=A1=1) — VBAT power monitor, R14 = 1 mΩ shunt
+ *   INA238 @ 0x45 (A0=A1=1) — VBAT power monitor, R9 = 1 mΩ shunt
  *   AT24CSW010 @ 0x50 (+ security 0x58) — unique ID for board serial
  * Kernel: prefer CONFIG_SENSORS_INA238; until then userspace
  *   scripts/ark-jaj-sys-power.py → /run/ark-jaj/sys-power/
@@ -346,13 +343,13 @@
 	jaj_id_eeprom: eeprom@50 {
 		compatible = "atmel,24c01";
 		reg = <0x50>;
-		pagesize = <16>;
+		pagesize = <8>;		/* AT24CSW010 page write is 8 bytes */
 		size = <128>;
 		status = "okay";
 	};
 };
 
-/* I2C2 gold finger @ 1.8 V (SIO0 pins 4–5) — optional; primary tests use 0/1 */
+/* I2C2 gold finger @ 1.8 V (SIO0 pins 4–5) → M.2 Key E J30 */
 &i2c02 {
 	status = "okay";
 	clock-frequency = <400000>;
@@ -473,7 +470,7 @@
 };
 
 /*
- * UART0 — second general-purpose UART on JAJ (header near UART0 silk / 3.3 V side).
+ * UART0 — second general-purpose UART on JAJ, header J5 (3.3 V side).
  * SoC: uart42 @ 0x0404a000, SIO4 pins 4–5. Enable for console=ttyS1 when UART1
  * is reserved for an application.
  */
