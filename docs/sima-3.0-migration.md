@@ -329,7 +329,8 @@ Start: SiMa `3.0.0_develop_B1307`, a pre-release build, on slot A, with a dev
 build of the PAB overlay and ARK-OS `1.3.1+bianca`. The A/B control block was
 still at its factory default, and Linux saw about 5 GB of RAM. `/data/overlay`
 held 5.7 GB (204,000 entries): ARK-OS plus packages installed with apt (build
-tools, Python 3.13, MAVSDK). None of SiMa's own files were in it.
+tools, Python 3.13, MAVSDK). Of SiMa's files it held only two edited configs,
+`/etc/simaai_evlog.json` and `/etc/simaai_evtrace.json`.
 
 The board was already on 3.0, so it took the host-side A/B update, not a
 netboot. That keeps `/data` and ARK-OS, and the develop build stays in slot A
@@ -351,9 +352,15 @@ sima-cli update --ip 192.168.7.226 -v 3.0.1     # answer y to install into slot 
 
 After the reboot: `3.0.1_master_B2798` on slot B, `end0` at 1 Gb/s with the
 same lease, 13.7 GB of RAM visible. The PAB needs no overlay for Ethernet: the
-SoM's Marvell 88E1510 links over SGMII straight to the jack. The ARK-OS
-services came back from the overlay. `dpkg` still lists the develop build's
-SiMa packages, because the overlay's package database shadows the new slot's.
+SoM's Marvell 88E1510 drives the jack through magnetics, with no switch
+(carrier schematic Rev 3.0, sheet 15). The ARK-OS
+services came back from the overlay. `mavlink-router`, which had failed on the
+develop build, runs now; why was not established. The develop build had VLAN
+`end0.100` (192.168.100.20/24) up. 3.0.1 ships that profile,
+`end0.100-static`, with `autoconnect=false`, so it stays down. `dpkg` still
+lists the develop build's SiMa packages and warns about missing file lists
+(`simaai-common`, `appcomplex`), because the overlay's package database
+shadows the new slot's. `apt` therefore sees the develop versions, not 3.0.1's.
 
 `ssh-keygen -R 192.168.7.226`, then `./provision.sh PAB sima@192.168.7.226`
 patched slot B's boot script and left `fdt_name` to the SoM id. The overlay was
@@ -362,17 +369,24 @@ leaves `FMU_RST_REQ` unhogged. Checks on 3.0.1 with the overlay:
 
 - Model `ARK Jetson PAB with SiMa Modalix SoM`. The camera PWDN, `VBUS_SENSE`
   and USB-A VBUS hogs are high; `fmu_rst_req` is named and not hogged.
-- FUSB301 at 0x25 on I2C0, EEPROM at 0x50 on I2C1, TCA9546 at 0x70, four
-  IMX219 clients at 0x10 (no sensor answered: -121), `spidev0.0`, NVMe
-  (477 GB).
+- The PAB has no FUSB301: its SoM USB0 goes through an FSUSB42 mux to either
+  the FMU or the Micro USB port (sheet 10). `ark-pab.dtso` still declares a
+  FUSB301 at 0x25 on I2C0 (copied from the JAJ). Nothing answers, and ARK-OS's
+  USB init logs `FUSB301 not found` and skips Type-C.
+- EEPROM at 0x50 on I2C1 (`at24` bound, blank); its unique ID at 0x58 reads
+  back. TCA9546 at 0x70, four IMX219 clients at 0x10 (no sensor answered:
+  -121), `spidev0.0`, NVMe (477 GB).
 - No failed units.
 - Flight controller (ARK FMU v6S, PX4):
-  - USB: the FMU enumerates. Through ARK-OS's `mavlink-router` (UDP 14550)
+  - USB: the FMU enumerates. The mux hands USB0 to the Micro USB port only
+    while that port has VBUS. A Micro USB cable was plugged in but supplied
+    none, so the FMU kept the link. Through ARK-OS's `mavlink-router` (UDP 14550)
     its HEARTBEAT arrives, and a `MAV_CMD_REQUEST_MESSAGE` for
     `AUTOPILOT_VERSION` is answered.
   - UART: PX4 runs MAVLink on TELEM2 in Onboard mode at 921600
-    (`MAV_1_CONFIG` 102, `MAV_1_MODE` 2, `SER_TEL2_BAUD` 921600). On SoM UART1,
-    `/dev/ttyS0` (`401a000.uart`), the HEARTBEAT arrives and the
+    (`MAV_1_CONFIG` 102, `MAV_1_MODE` 2, `SER_TEL2_BAUD` 921600). SoM UART1
+    (SODIMM 203/205) is wired to TELEM2 (sheet 11). On `/dev/ttyS0`
+    (`401a000.uart`), the HEARTBEAT arrives and the
     `AUTOPILOT_VERSION` request is answered. `ttyS1` and `ttyS2` are silent.
 - `sima-cli update --ip 192.168.7.226 --inspect`: B running and valid, A
   (`3.0.0_develop_B1307`) fallback and valid, no upgrade pending, not rolled
