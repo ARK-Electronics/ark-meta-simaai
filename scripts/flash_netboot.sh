@@ -140,8 +140,9 @@ else
     echo "  replaces it with the image's own."
     echo "  sima-cli may list DevKits it finds on the LAN and offer to set one up"
     echo "  and reboot it: answer n to keep these steps manual."
-    echo "  PAB V3: stock U-Boot cannot TFTP through the KSZ switch. See the PAB V3"
-    echo "  section of docs/sima-3.0-migration.md."
+    echo "  PAB V3: stock U-Boot cannot TFTP through the KSZ switch. Use"
+    echo "  BOARD_IP=<ip> ./scripts/pab-v3-emmc-netboot.sh instead (not yet run on a"
+    echo "  board; the manual steps are in docs/sima-3.0-migration.md, section 7)."
     echo "  A No-UART1 SoM on 3.0 ignores console input (bootdelay=-2, no Ctrl-C):"
     echo "  rerun with DEVKIT_IP=<board-ip> so sima-cli reboots it over SSH."
     echo

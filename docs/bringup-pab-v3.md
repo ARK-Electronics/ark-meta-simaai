@@ -103,7 +103,8 @@ cannot load SiMa's 3.0 image with stock U-Boot. What worked: copy SiMa's 3.0.0
 netboot kernel, DTB and ramdisk to the 2.1.3 `/boot`, load them in U-Boot with
 `load mmc` (the ramdisk in 16 MiB pieces; one 308 MB load came back corrupt),
 `bootm`, then `f <ip>` at `flash_netboot.sh`'s `netboot>` prompt. The
-migration log has the exact commands.
+migration log has the exact commands. `BOARD_IP=<ip>
+./scripts/pab-v3-emmc-netboot.sh` scripts this route (not yet run on a board).
 
 Every stock boot (after the flash and after each `sima-cli update`) has
 `end0` down until the overlay is back. Stop at U-Boot, run the GPIO commands,

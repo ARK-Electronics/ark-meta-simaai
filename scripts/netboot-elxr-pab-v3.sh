@@ -11,7 +11,8 @@ IFACE="${IFACE:-enx9c69d38062de}"
 HOST_IP="${HOST_IP:-192.168.1.10}"
 # SiMa 3.0.0 is the netboot image; `sima-cli update --ip <ip> -v 3.0.1` from
 # the host afterwards moves it to the newest release. SiMa requires a 2.1.x
-# board to be on 2.1.3 before it netboots 3.0.
+# board to be on 2.1.3 before it netboots 3.0. Stock U-Boot 2.1.3 cannot TFTP
+# through the PAB V3 switch: for 3.0 on a PAB V3 use pab-v3-emmc-netboot.sh.
 FWVER="${FWVER:-3.0.0}"
 
 # Prefer the user who invoked sudo (sima-cli lives under their home)

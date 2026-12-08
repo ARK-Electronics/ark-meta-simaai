@@ -221,6 +221,24 @@ is released the ramdisk has a link. So the files went onto the 2.1.3 `/boot`
 (512 MB vfat, 357 MB free) and U-Boot loaded them with `load mmc` in place of
 `tftp`, otherwise following SiMa's `netboot.scr.uimg`.
 
+`scripts/pab-v3-emmc-netboot.sh` now does steps 1 to 3 and starts `sima-cli`
+for step 4, where you still type `f <ip>`:
+
+```bash
+BOARD_IP=192.168.7.143 ./scripts/pab-v3-emmc-netboot.sh   # board on 2.1.3, SSH up
+```
+
+It refuses a board below 2.1.3 or already on 3.0. It copies the files to
+`/boot/ark-netboot` and checks their sha256 there. Every U-Boot `load` must
+report the expected byte count and CRC32 (a bad ramdisk piece is reloaded up
+to twice), otherwise it stops at the U-Boot prompt without `bootm`. Each
+command is typed and its echo checked before Enter. It never runs `saveenv`.
+Before it prints `f <ip>` it checks that SSH at that address reaches the
+ramdisk on the console (same `boot_id`), because `f <ip>` skips sima-cli's MAC
+check. It has only been run against a simulated U-Boot console and an SSH
+container standing in for the board, not on a PAB V3 yet. The steps below are
+the manual run it was written from.
+
 1. Copy `fitImage`, `simaai-image-palette-modalix.cpio.gz` and
    `modalix-som_16g.dtb` (332 MB) from the `sima-cli` netboot cache
    (`/tmp/sima-cli/netboot/<id>/content/`, filled by any
@@ -314,5 +332,6 @@ PAB and No-UART1 SoMs were not tested on 3.0.
   flashed, check `command -v simaai-ota`. If it is missing, reinstall
   `simaai-palette-modalix` as in section 7.
 - PAB V3: stock U-Boot cannot TFTP through the KSZ switch, so its SoMs need the
-  eMMC route in section 7 or a conversion on a JAJ or SiMa DevKit before they
-  go into the PAB V3. Converting on a JAJ uses SiMa's netboot unchanged.
+  eMMC route in section 7 (`scripts/pab-v3-emmc-netboot.sh`, not yet run on a
+  board) or a conversion on a JAJ or SiMa DevKit before they go into the PAB
+  V3. Converting on a JAJ uses SiMa's netboot unchanged.
