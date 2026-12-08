@@ -89,9 +89,9 @@ streamed 1920×1080 RAW10 (datatype `0x2b`, link 456 MHz):
 |-----------|-------------------------|
 | M.2 Key M NVMe | PCIE0 — works when seated |
 | M.2 Key E WiFi | **Unavailable** (no PCIE1) |
-| SPI0 | `nvs_spi0` → `/dev/spidev0.0` |
-| I2C0 / I2C1 | Enabled; FUSB @ 0x25; ID EEPROM @ 0x50 |
-| UART1 / UART0 | UART1 (SODIMM 203/205) is flight-controller Telem2. It is not the Linux console on a No-UART1 SoM (`console=ttynull`). |
+| SPI0 | `nvs_spi0` → `/dev/spidev0.0`, level-shifted to the 3.3 V header J21 |
+| I2C0 / I2C1 | I2C0 goes to header J36. I2C1 has the unique-ID EEPROM (0x50, ID at 0x58) and the USB4715 hub's SMBus. The PAB has no FUSB301 and no USB-C: SoM USB0 reaches the FMU, or the Micro USB port while it has VBUS, through an FSUSB42 mux. |
+| UART1 / UART0 | UART1 (SODIMM 203/205, `/dev/ttyS0`) is flight-controller Telem2. It is not the Linux console on a No-UART1 SoM (`console=ttynull`). UART1's RTS/CTS pins (207/209) are Telem2's flow-control lines, so `uart13`, which sits on them, stays off. UART0 (`/dev/ttyS1`) only reaches the M.2 Key E slot. |
 | SoM CAN | **N/A** (no CAN on Modalix) |
 | Mini DisplayPort | **Not native** — PAB is Jetson DP; Modalix is HDMI on those pins |
 
@@ -144,5 +144,6 @@ ls -l /dev/ttyACM*
 | Still “Just a Jetson” model | `dtbos` still `ark-jaj.dtbo` — redeploy PAB script + reboot |
 | No `0x70` on CAM I2C | Power, FFC seating, `i2c52` status, TCA9546 reset |
 | No ARKV6S / no `/dev/ttyACM0` | `vbus_sense_bootloader` hog high? Micro USB unplugged? FMU seated and powered? |
+| No MAVLink on `/dev/ttyS0` after a SoM reboot | Open issue on the Rev 2 SoM: on about half of boots nothing reaches UART1 RX (`rx:0` in `/proc/tty/driver/serial`) while PX4 sends on TELEM2. Reboot the SoM; USB MAVLink is unaffected. See section 8 of [sima-3.0-migration.md](sima-3.0-migration.md) |
 | Key E empty | Expected on Modalix |
 | Mini-DP no video | Expected — HDMI vs DP mismatch (see prior PAB notes) |
