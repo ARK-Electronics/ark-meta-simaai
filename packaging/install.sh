@@ -181,7 +181,7 @@ if [ "${FUSB301:-0}" = "1" ]; then
     fi
 else
     # No FUSB301 on this carrier. Remove the helper that older packages installed on
-    # every carrier, or that a JAJ or PAB V3 package left when the SoM moved carriers.
+    # every carrier, or that another carrier's package left when the SoM moved carriers.
     systemctl disable --now ark-jaj-usb.service 2>/dev/null || true
     rm -f /etc/systemd/system/ark-jaj-usb.service /usr/local/sbin/ark-jaj-usb-init.sh
     rm -rf /etc/systemd/system/ark-jaj-usb.service.d

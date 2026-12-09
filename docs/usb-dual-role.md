@@ -33,10 +33,16 @@ PAB V3 has **no USB-A**. Do not confuse carrier USB-C with the SoM USB-C
 FT230X console. `./provision.sh PAB_V3` installs `ark-jaj-usb.service` with a
 PAB V3 drop-in `Environment=ROLE_POLICY=prefer-host`.
 
+CAN PAB Rev 1.0 is derived from PAB V3 and has the same USB-C circuit (FUSB301
+on I2C0, FUSB340 mux, `INT_N` on `USB0_VBUS_DETn`), so its package carries the
+helper with the same `prefer-host` drop-in (`USB_HOST_POLICY=1`). This is from the
+schematic only: the CAN PAB has not been booted on Modalix, and its overlay is
+still a placeholder.
+
 The helper ships only for carriers with a FUSB301 (`FUSB301=1` in
-`products/<target>/overlay.conf`: JAJ and PAB V3). The PAB and CAN PAB packages
-do not carry it, and their `install.sh` removes one an older package installed.
-On those carriers USB autosuspend stays at the kernel default.
+`products/<target>/overlay.conf`: JAJ, PAB V3 and CAN PAB). The PAB package
+does not carry it, and its `install.sh` removes one an older package installed.
+On the PAB, USB autosuspend stays at the kernel default.
 
 ## Carrier schematic (JAJ Rev 2.0)
 
