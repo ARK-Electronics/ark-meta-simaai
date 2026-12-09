@@ -7,7 +7,9 @@
  *   - 4× 2-lane RPi CSI FFCs: CAM0→CSI0, CAM1→CSI1, CAM2→CSI2, CAM3→CSI3
  *   - CAM0/CAM1 PWDN: port5 GPIO6/7 held high (XCLR out of reset)
  *   - CAM3_PWDN: SODIMM 130 = GPIO06 = port6 GPIO6 held high
- *   - CAM2_PWDN: SODIMM 112 (Jetson dual-use; carrier 3V3 pull-up, no SoM GPIO)
+ *   - CAM2_PWDN: SODIMM 112, which is Modalix SPI1_CS1#. R112 pulls the
+ *     3V3 side up, so CAM2 runs while that pad does not drive low. Enabling
+ *     SPI1 CS1 would toggle CAM2 PWDN.
  *   - Linux: i2c52 = CAM_I2C parent; mux creates channels for each sensor
  *   - Bench (No-UART1 SoM, four IMX219): each port streamed 1920x1080 RAW10.
  *     CAM0 i2c 5-0010 / CSI0, CAM1 6-0010 / CSI1, CAM2 7-0010 / CSI2,
@@ -18,16 +20,18 @@
  *     flight-controller Telem2, not a Linux console. The No-UART1 base DTB
  *     keeps usb_uart12 low and console=ttynull. Do not switch fdt_name to
  *     modalix-som_16g.dtb; that hog drives usb_uart12 high.
- *   - UART0 = uart42 = /dev/ttyS1
- *   - uart13 is the optional second port on the UART1 RTS/CTS pins
+ *   - UART1 RTS/CTS (SODIMM 207/209) are TELEM2's flow-control lines to the
+ *     FMU (R165/R166, sheet 11). uart13 sits on those pads, so it stays off.
+ *   - UART0 = uart42 = /dev/ttyS1, SODIMM 99/101: M.2 Key E J30 only (sheet 16)
  *
  * I2C:
- *   - I2C0: FUSB301 @ 0x25 (Type-C on SoM path)
- *   - I2C1: AT24CSW010 unique ID EEPROM @ 0x50 (PAB schematic)
+ *   - I2C0: J36 header (sheet 13). The PAB has no FUSB301 and no USB-C.
+ *   - I2C1: AT24CSW010 unique ID EEPROM @ 0x50/0x58, and the USB4715 hub's
+ *     SMBus (sheet 19)
  *   - CAM_I2C: i2c52 → TCA9546
  *
- * SPI0: dedicated NVS SPI0 (nvs_spi0) → JAJ-style level-shifted SPI header
- *   SODIMM 89/91/93/95/97 @ 1.8 V
+ * SPI0: NVS SPI0 (nvs_spi0), SODIMM 89/91/93/95/97 (1.8 V) → U35 LSF0108 →
+ *   J21 SPI header at 3.3 V (sheet 13)
  *
  * Known Modalix limits (same as JAJ): no Key E PCIe, no SoM CAN, Mini-DP
  * is Jetson DP (not Modalix HDMI) — see docs.
@@ -92,8 +96,10 @@
 };
 
 /*
- * USB0_VBUS_DETn / FUSB INT path — same as JAJ: drop SoM output-low hog and
- * bias the pad so open-drain INT_N can rise.
+ * USB0_VBUS_DETn (SODIMM 87) is the open drain of Q10, low while the Micro USB
+ * port J12 has VBUS. That is also when the FSUSB42 (U4) moves SoM USB0 from
+ * the FMU to J12 (sheet 10). The carrier has no pull-up: drop the SoM's
+ * output-low hog and bias the pad up so the line can rise.
  */
 &{/sio@6/gpio@0x04061000/gpio@0/uart-hog} {
 	status = "disabled";
@@ -157,7 +163,7 @@
 		"gpio10",
 		"gpio11",
 		"usbss0_vbus_en",	/* SODIMM 218 — USB2_USBSS0_VBUS_EN */
-		"fmu_rst_req",		/* SODIMM 228 — FMU_RST_REQ (keep low) */
+		"fmu_rst_req",		/* SODIMM 228 — FMU_RST_REQ, not hogged */
 		"gpio14_fan_pwm",
 		"gpio15";
 
@@ -170,17 +176,12 @@
 
 	/*
 	 * FMU_RST_REQ_1V8 = SODIMM 228 = GPIO13 = SIO7[5].
-	 * Level-shifted to FMU_RST_REQ_3V3 → open-drain NAND → FMU_nRST.
-	 * Must stay low in normal run so the companion is not requesting a
-	 * flight-controller reset. Carrier also has a 1V8 pulldown; drive low
-	 * explicitly so a floating/muxed pad cannot assert reset.
+	 * Level-shifted to FMU_RST_REQ_3V3, then an open-drain NAND to FMU_nRST.
+	 * Active-high: ARK-OS pulse_fmu_reset() drives it high for 100 ms.
+	 * Leave it unclaimed. A gpio-hog makes that claim return EBUSY, so the
+	 * Autopilot page reset button does nothing. The carrier 1V8 pulldown
+	 * holds the pad low while userspace has not requested the line.
 	 */
-	fmu-rst-req-hog {
-		gpio-hog;
-		gpios = <5 0>;
-		output-low;
-		line-name = "fmu_rst_req";
-	};
 };
 
 /* Parent bus for CAM_I2C → TCA9546 */
@@ -199,7 +200,6 @@
 		reg = <0x70>;
 		#address-cells = <1>;
 		#size-cells = <0>;
-		i2c-mux,deselect-on-exit;
 		status = "okay";
 
 		/* CAM0 — CSI0 / J28 */
@@ -428,25 +428,10 @@
 
 /* ---- Host I2C / SPI / UART / PCIe ---- */
 
+/* I2C0 → J36 header (sheet 13); nothing on the carrier itself */
 &i2c00 {
 	status = "okay";
 	clock-frequency = <400000>;
-	#address-cells = <1>;
-	#size-cells = <0>;
-
-	pab_fusb301: fusb301@25 {
-		compatible = "fcs,fusb301", "onnn,fusb301";
-		reg = <0x25>;
-		status = "okay";
-
-		connector {
-			compatible = "usb-c-connector";
-			label = "USB-C";
-			data-role = "dual";
-			power-role = "dual";
-			try-power-role = "source";
-		};
-	};
 };
 
 &i2c01 {
@@ -459,7 +444,7 @@
 	pab_id_eeprom: eeprom@50 {
 		compatible = "atmel,24c01";
 		reg = <0x50>;
-		pagesize = <16>;
+		pagesize = <8>;		/* AT24CSW010 page write is 8 bytes */
 		size = <128>;
 		status = "okay";
 	};
@@ -471,8 +456,8 @@
 };
 
 /*
- * Gold-finger SPI0 = NVS SPI0 (not SIO SPI).
- * Same balls as Jetson SPI0; carrier level-shifts to 3.3 V SPI header.
+ * Gold-finger SPI0 = NVS SPI0 (not SIO SPI). U35 level-shifts it to the
+ * 3.3 V header J21, which also carries CS1 (SODIMM 97).
  */
 &nvs_spi0 {
 	status = "okay";
@@ -503,20 +488,17 @@
 	status = "okay";
 };
 
+/* UART1 → FMU TELEM2 */
 &uart12 {
-	status = "okay";
-};
-
-&uart13 {
 	status = "okay";
 };
 
 &{/aliases} {
 	serial0 = "/sio@1/uart@0x0401a000";
 	serial1 = "/sio@4/uart@0x0404a000";
-	serial2 = "/sio@1/uart@0x0401c000";
 };
 
+/* UART0 → M.2 Key E J30 */
 &uart42 {
 	status = "okay";
 };

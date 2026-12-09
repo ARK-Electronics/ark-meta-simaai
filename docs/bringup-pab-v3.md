@@ -95,6 +95,26 @@ Verified: factory SoM `U-Boot 2025.01-g6c2f563380f1` — `ping 192.168.1.10` ali
 `tftp netboot.scr.uimg` 1145 bytes, sima-cli `f` wrote 5 GiB eMMC
 (`elxr-palette-modalix-2.1.2`).
 
+**SiMa 3.0 (tested 2026-12-04, [sima-3.0-migration.md](sima-3.0-migration.md)
+section 7).** SiMa requires 2.1.3 before 3.0. On U-Boot 2.1.3 (build 4837) the
+GPIO commands below were not enough: `dhcp` got no reply on the office LAN,
+while Linux on the same boot got a lease. So the TFTP netboot in this section
+cannot load SiMa's 3.0 image with stock U-Boot. What worked: copy SiMa's 3.0.0
+netboot kernel, DTB and ramdisk to the 2.1.3 `/boot`, load them in U-Boot with
+`load mmc` (the ramdisk in 16 MiB pieces; one 308 MB load came back corrupt),
+`bootm`, then `f <ip>` at `flash_netboot.sh`'s `netboot>` prompt. The
+migration log has the exact commands. `BOARD_IP=<ip>
+./scripts/pab-v3-emmc-netboot.sh` scripts this route (not yet run on a board).
+
+Every stock boot (after the flash and after each `sima-cli update`) has
+`end0` down until the overlay is back. Stop at U-Boot, run the GPIO commands,
+`boot`: the stock kernel then gets a 100 Mb/s link (DHCP on the office LAN).
+Then `ssh-keygen -R <ip>`, `./provision.sh PAB_V3 sima@<ip>`, and after the
+reboot the overlay's hogs keep the switch out of reset. Or do it all from the
+console: `BOARD_IP=<ip> ./provision.sh PAB_V3 --serial` releases the switch
+from Linux and provisions (tested on a stock 3.0.1 boot with the board's DHCP
+address as `BOARD_IP`; the default is the direct-link `192.168.1.20`).
+
 ```bash
 # Host (IFACE = USB Ethernet dongle, not enp5s0). Close other serial tools.
 sudo IFACE=enx9c69d38062de ./scripts/netboot-elxr-pab-v3.sh
@@ -124,7 +144,9 @@ sudo nmcli connection up end0-dhcp
 
 To persist `netcfg=dhcp` in FAT U-Boot env, `fw_printenv` needs
 `/boot/uboot.env` via a `fw_env.config` (see `packaging/install.sh`); the
-eLxr default config does not point there.
+eLxr default config does not point there. On SiMa 3.0 the environment is
+`uboot.env` on the booted slot's boot partition, and the stock config reads it
+through `/var/uboot`.
 
 ## Architecture notes
 

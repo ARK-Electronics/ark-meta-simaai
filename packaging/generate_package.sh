@@ -53,6 +53,7 @@ cat > "$STAGING/overlay.conf" << EOF
 OVERLAY_NAME=$OVERLAY_NAME
 EXPECTED_MODEL='$EXPECTED_MODEL'
 USB_HOST_POLICY=$USB_HOST_POLICY
+FUSB301=$FUSB301
 SYS_POWER=$SYS_POWER
 PRODUCT=$SLUG
 VERSION=$VERSION
@@ -72,8 +73,11 @@ pack() {
     cp "$src" "$STAGING/"
 }
 
-pack "$ROOT_DIR/scripts/ark-jaj-usb-init.sh"
-pack "$ROOT_DIR/scripts/ark-jaj-usb.service"
+# The USB-C helper programs a FUSB301, so it ships only for carriers that have one.
+if [ "$FUSB301" = "1" ]; then
+    pack "$ROOT_DIR/scripts/ark-jaj-usb-init.sh"
+    pack "$ROOT_DIR/scripts/ark-jaj-usb.service"
+fi
 pack "$ROOT_DIR/scripts/install-ark-hdmi.sh"
 pack "$ROOT_DIR/scripts/ark-hdmi-unblank.sh"
 pack "$ROOT_DIR/scripts/10-ark-no-blank.conf"

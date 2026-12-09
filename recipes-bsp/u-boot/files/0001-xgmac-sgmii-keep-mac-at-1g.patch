@@ -1,6 +1,7 @@
 In-band SGMII: MAC datapath stays 1G GMII. Copper 10/100 is carried by
 XPCS C37 / PHY in-band status, matching Linux snps,ps-speed = 1000.
 Programming SS=100M_MII when the KSZ8795 links at 100M drops all TX.
+Upstream-Status: Pending
 
 diff --git a/drivers/net/dwc_eth_xgmac.c b/drivers/net/dwc_eth_xgmac.c
 --- a/drivers/net/dwc_eth_xgmac.c

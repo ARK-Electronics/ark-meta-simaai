@@ -4,6 +4,7 @@ bootdelay=-2 is not enough on its own. If the environment lookup misses,
 this U-Boot falls back to bootdelay 3 and any Telem2 byte stops autoboot.
 Ctrl-C in the boot script stops it after that. On ark-pab, always run the
 boot command and ignore console input while it runs.
+Upstream-Status: Inappropriate [ARK Jetson PAB carrier specific]
 
 diff --git a/common/autoboot.c b/common/autoboot.c
 --- a/common/autoboot.c
